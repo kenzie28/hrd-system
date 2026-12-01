@@ -172,7 +172,19 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-CORS_ALLOW_ALL_ORIGINS = True
+def _env_list(name):
+    return [
+        item.strip()
+        for item in os.environ.get(name, '').split(',')
+        if item.strip()
+    ]
+
+
+# Comma-separated browser origins, e.g. the HRD frontends and the b2b-system
+# frontend. Unset keeps the previous allow-all behaviour.
+CORS_ALLOWED_ORIGINS = _env_list('CORS_ALLOWED_ORIGINS')
+CORS_ALLOW_ALL_ORIGINS = not CORS_ALLOWED_ORIGINS
+CSRF_TRUSTED_ORIGINS = _env_list('CSRF_TRUSTED_ORIGINS')
 CORS_ALLOW_HEADERS = list(default_headers) + [
     'x-api-key',
     'x-state-manager-password',

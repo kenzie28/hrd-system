@@ -1,6 +1,6 @@
 import { CalendarOutlined } from '@ant-design/icons'
-import { useState } from 'react'
-import { Button, DatePicker, Space, Table, Typography } from 'antd'
+import { useMemo, useState } from 'react'
+import { Button, DatePicker, Input, Space, Table, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { useRekapAbsensi } from '../api/hooks'
 import type { RekapAbsensi } from '../api/types'
@@ -11,26 +11,64 @@ interface RekapAbsensiTabProps {
 
 export function RekapAbsensiTab({ onViewAbsensi }: RekapAbsensiTabProps) {
   const [month, setMonth] = useState(() => dayjs())
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
   const bulan = month.format('YYYY-MM')
   const { data, isLoading } = useRekapAbsensi(bulan)
 
+  const needle = query.trim().toLowerCase()
+  const rows = useMemo(() => {
+    const source = data ?? []
+    if (!needle) return source
+    return source.filter(
+      (row) =>
+        row.karyawan_nama.toLowerCase().includes(needle) ||
+        row.karyawan_id.toLowerCase().includes(needle),
+    )
+  }, [data, needle])
+
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <DatePicker
-        picker="month"
-        value={month}
-        onChange={(value) => value && setMonth(value)}
-        allowClear={false}
-      />
+      <Space wrap>
+        <DatePicker
+          picker="month"
+          value={month}
+          onChange={(value) => {
+            if (!value) return
+            setMonth(value)
+            setPage(1)
+          }}
+          allowClear={false}
+        />
+        <Input.Search
+          allowClear
+          placeholder="Cari nama atau ID karyawan"
+          style={{ width: 280 }}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setPage(1)
+          }}
+        />
+      </Space>
 
       <Table<RekapAbsensi>
         rowKey="id"
         size="small"
         loading={isLoading}
-        dataSource={data ?? []}
-        pagination={{ pageSize: 20, showSizeChanger: false }}
+        dataSource={rows}
+        pagination={{
+          current: page,
+          pageSize: 20,
+          showSizeChanger: false,
+          onChange: setPage,
+        }}
         scroll={{ x: 'max-content' }}
-        locale={{ emptyText: 'Belum ada rekap otomatis untuk bulan ini.' }}
+        locale={{
+          emptyText: needle
+            ? 'Tidak ada karyawan yang cocok.'
+            : 'Belum ada rekap otomatis untuk bulan ini.',
+        }}
         expandable={{
           rowExpandable: (record) => record.catatan.length > 0,
           expandedRowRender: (record) => (

@@ -143,7 +143,73 @@ class AdminKoreksiApiTests(TestCase):
         listed = self.client.get('/api/admin/koreksi/', {'bulan': '2026-11'})
         self.assertEqual(listed.status_code, 200, listed.content)
         self.assertEqual(len(listed.data), 1)
-        self.assertEqual(listed.data[0]['tipe'], 'Koreksi Admin')
+        self.assertEqual(listed.data[0]['tipe'], 'ADMIN')
+        self.assertEqual(listed.data[0]['tipe_display'], 'Koreksi Admin')
         self.assertEqual(listed.data[0]['nominal'], -50000)
         self.assertEqual(listed.data[0]['karyawan_nama'], 'Budi')
         self.assertEqual(listed.data[0]['tanggal'], '2026-11-01')
+
+    def test_create_update_and_delete(self):
+        created = self.client.post(
+            '/api/admin/koreksi/',
+            {
+                'karyawan_id': '1000001',
+                'tipe': 'ADMIN',
+                'nominal': -50000,
+                'tanggal': '2026-11-15',
+            },
+            format='json',
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(created.data['tipe'], 'ADMIN')
+        self.assertEqual(created.data['tipe_display'], 'Koreksi Admin')
+        self.assertEqual(created.data['nominal'], -50000)
+        self.assertEqual(created.data['karyawan_id'], '1000001')
+        self.assertEqual(created.data['karyawan_nama'], 'Budi')
+        self.assertEqual(created.data['tanggal'], '2026-11-01')
+        pk = created.data['id']
+        self.assertEqual(Koreksi.objects.get(pk=pk).tanggal, date(2026, 11, 1))
+
+        updated = self.client.patch(
+            f'/api/admin/koreksi/{pk}/',
+            {'tipe': 'ABSENSI', 'nominal': 125000, 'tanggal': '2026-12-20'},
+            format='json',
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.data['tipe'], 'ABSENSI')
+        self.assertEqual(updated.data['tipe_display'], 'Koreksi Absensi')
+        self.assertEqual(updated.data['nominal'], 125000)
+        self.assertEqual(updated.data['karyawan_id'], '1000001')
+        self.assertEqual(updated.data['tanggal'], '2026-12-01')
+
+        deleted = self.client.delete(f'/api/admin/koreksi/{pk}/')
+        self.assertEqual(deleted.status_code, 204)
+        self.assertFalse(Koreksi.objects.filter(pk=pk).exists())
+
+    def test_create_rejects_unknown_karyawan_and_bad_tipe(self):
+        unknown = self.client.post(
+            '/api/admin/koreksi/',
+            {
+                'karyawan_id': '9999999',
+                'tipe': 'ADMIN',
+                'nominal': -1,
+                'tanggal': '2026-11-01',
+            },
+            format='json',
+        )
+        self.assertEqual(unknown.status_code, 400, unknown.content)
+        self.assertIn('tidak ditemukan', str(unknown.data))
+
+        bad_tipe = self.client.post(
+            '/api/admin/koreksi/',
+            {
+                'karyawan_id': '1000001',
+                'tipe': 'Admin',
+                'nominal': -1,
+                'tanggal': '2026-11-01',
+            },
+            format='json',
+        )
+        self.assertEqual(bad_tipe.status_code, 400, bad_tipe.content)
+        self.assertIn('Koreksi Admin', str(bad_tipe.data))
+        self.assertEqual(Koreksi.objects.count(), 0)

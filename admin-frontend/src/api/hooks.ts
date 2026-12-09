@@ -13,6 +13,7 @@ import type {
   Karyawan,
   Koreksi,
   KoreksiImportResult,
+  KoreksiWrite,
   TunjanganObat,
   TunjanganObatImportResult,
   ProsesGajiJob,
@@ -1036,6 +1037,26 @@ export function useKoreksi(filters?: RecordFilters) {
     queryFn: async () =>
       (await api.get<Koreksi[]>('/admin/koreksi/', { params: filterParams(filters) })).data,
   })
+}
+
+export function useKoreksiMutations() {
+  const qc = useQueryClient()
+  const invalidate = () => qc.invalidateQueries({ queryKey: ['admin-koreksi'] })
+
+  const create = useMutation({
+    mutationFn: (data: KoreksiWrite) => api.post('/admin/koreksi/', data),
+    onSuccess: invalidate,
+  })
+  const update = useMutation({
+    mutationFn: ({ id, ...data }: KoreksiWrite & { id: number }) =>
+      api.patch(`/admin/koreksi/${id}/`, data),
+    onSuccess: invalidate,
+  })
+  const remove = useMutation({
+    mutationFn: (id: number) => api.delete(`/admin/koreksi/${id}/`),
+    onSuccess: invalidate,
+  })
+  return { create, update, remove }
 }
 
 function normalizeKoreksiImportResult(

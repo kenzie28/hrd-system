@@ -304,11 +304,21 @@ export interface Dinas {
   tanggal: string
 }
 
+export type KoreksiTipe = 'ADMIN' | 'ABSENSI'
+
 export interface Koreksi {
   id: number
   karyawan_id: string
   karyawan_nama: string
-  tipe: string
+  tipe: KoreksiTipe
+  tipe_display: string
+  nominal: number
+  tanggal: string
+}
+
+export interface KoreksiWrite {
+  karyawan_id: string
+  tipe: KoreksiTipe
   nominal: number
   tanggal: string
 }

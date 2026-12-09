@@ -30,8 +30,8 @@ def _apply_common_filters(queryset, params):
     return queryset
 
 
-class AdminKoreksiViewSet(viewsets.ReadOnlyModelViewSet):
-    """HRD review list of imported corrections (admin-frontend)."""
+class AdminKoreksiViewSet(viewsets.ModelViewSet):
+    """HRD create, review, update, and delete corrections (admin-frontend)."""
 
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAdminAllowed]

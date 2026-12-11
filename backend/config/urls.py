@@ -55,6 +55,7 @@ from karyawan.portal_views import (
     PortalLoginView,
     PortalMeView,
 )
+from karyawan.system_views import SystemKaryawanView
 from karyawan.views import KaryawanViewSet
 from liburan.admin_views import AdminLiburanImportView, AdminLiburanViewSet
 from liburan.views import LiburanViewSet
@@ -308,6 +309,7 @@ admin_api_urlpatterns = [
 
 urlpatterns = [
     path('django-admin/', admin.site.urls),
+    path('api/system/karyawan/', SystemKaryawanView.as_view(), name='system-karyawan'),
     path('api/', include(portal_urlpatterns)),
     path('api/', include(admin_api_urlpatterns)),
     path('api/', include(router.urls)),

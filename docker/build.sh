@@ -59,6 +59,7 @@ ensure_env_var() {
 
 ensure_env_var "API_KEY" "$(random_hex)"
 ensure_env_var "DJANGO_SECRET_KEY" "$(random_hex)"
+ensure_env_var "SYSTEM_API_KEY" "$(random_hex)"
 
 # Migrations must exist on the host (and be committed) so `COPY backend/` packs them.
 # A .gitignore that excluded **/migrations/*.py caused images that only ran auth/admin
@@ -102,4 +103,6 @@ echo "  Portal frontend:  http://localhost:${PORTAL_FRONTEND_PORT:-5129}"
 echo "  Backend API:      http://localhost:${BACKEND_PORT:-8028}/api/"
 echo ""
 echo "Frontends use same-origin /api; nginx injects API_KEY from docker/.env."
+echo "Other systems (B2B) read names from /api/system/karyawan/ with SYSTEM_API_KEY"
+echo "in the X-System-Key header; give the B2B system that value as HRD_SYSTEM_KEY."
 echo "=============================================="

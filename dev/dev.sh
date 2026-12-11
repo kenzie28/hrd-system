@@ -28,6 +28,8 @@ fi
 export DB_ENGINE=sqlite
 # Do not enforce the Docker API key in plain local dev.
 unset API_KEY
+# Server-to-server key for /api/system/ (the B2B system's dev.sh uses the same default).
+export SYSTEM_API_KEY="${SYSTEM_API_KEY:-local-dev-system-key}"
 
 PIDS=()
 

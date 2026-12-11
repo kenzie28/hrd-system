@@ -201,3 +201,7 @@ REST_FRAMEWORK = {
 # core.middleware.ApiKeyMiddleware). Left blank in plain local dev so
 # `dev/dev.sh` keeps working without a key.
 API_KEY = os.environ.get('API_KEY', '')
+
+# Required via the `X-System-Key` header on /api/system/ (server-to-server, e.g.
+# the B2B system). Never given to the frontends. Blank disables /api/system/.
+SYSTEM_API_KEY = os.environ.get('SYSTEM_API_KEY', '')

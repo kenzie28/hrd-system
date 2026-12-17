@@ -192,6 +192,15 @@ export function useUpdateGajiKaryawan() {
   })
 }
 
+/** Months Proses Gaji may run for, as YYYY-MM. `null` until a month is processed. */
+export function useProsesGajiBulan() {
+  return useQuery({
+    queryKey: ['proses-gaji-bulan'],
+    queryFn: async () =>
+      (await api.get<{ bulan: string[] | null }>('/admin/gaji/proses/')).data.bulan,
+  })
+}
+
 export function useProsesGaji() {
   const qc = useQueryClient()
   return useMutation({

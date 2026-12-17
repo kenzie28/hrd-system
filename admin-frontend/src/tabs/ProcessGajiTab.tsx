@@ -8,6 +8,7 @@ import {
   useGajiExport,
   useGajiMonthReady,
   useProsesGaji,
+  useProsesGajiBulan,
   useProsesGajiJob,
 } from '../api/hooks'
 import type { ProsesGajiJob } from '../api/types'
@@ -48,6 +49,8 @@ export function ProcessGajiTab() {
   const job = jobQuery.data
   const bulan = month.format('YYYY-MM')
   const ready = useGajiMonthReady(bulan)
+  const allowed = useProsesGajiBulan()
+  const bulanAllowed = allowed.data === null || (allowed.data?.includes(bulan) ?? false)
   const jobActive = job?.status === 'pending' || job?.status === 'running'
   const busy = start.isPending || (jobActive && job?.bulan === bulan)
   const finishedThisMonth = job?.status === 'succeeded' && job.bulan === bulan
@@ -56,6 +59,7 @@ export function ProcessGajiTab() {
   useEffect(() => {
     if (finishedThisMonth) {
       queryClient.invalidateQueries({ queryKey: ['gaji-ready', bulan] })
+      queryClient.invalidateQueries({ queryKey: ['proses-gaji-bulan'] })
     }
   }, [finishedThisMonth, bulan, queryClient])
 
@@ -74,6 +78,7 @@ export function ProcessGajiTab() {
         <Button
           type="primary"
           loading={busy}
+          disabled={!busy && !bulanAllowed}
           onClick={() => {
             start.mutate(bulan, {
               onSuccess: (created) => setJobId(created.id),
@@ -121,6 +126,13 @@ export function ProcessGajiTab() {
           </Button>
         ) : null}
       </Space>
+      {allowed.data && !bulanAllowed ? (
+        <Alert
+          type="info"
+          showIcon
+          message={`Proses gaji hanya bisa untuk bulan ${allowed.data[0]} (proses ulang) atau ${allowed.data[1]}.`}
+        />
+      ) : null}
       {start.isError ? <Alert type="error" showIcon message={startError(start.error)} /> : null}
       {jobQuery.isError ? (
         <Alert type="error" showIcon message="Gagal membaca progres proses gaji." />

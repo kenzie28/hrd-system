@@ -821,6 +821,57 @@ class ProsesGajiApiTests(TestCase):
         missing = self.client.get('/api/admin/gaji/proses/9999/')
         self.assertEqual(missing.status_code, 404)
 
+    def _processed(self, periode, status=StatusProsesGaji.SUCCEEDED):
+        ProsesGajiJob.objects.create(periode=periode, status=status)
+        write_gaji(self.employee, periode)
+
+    def _post(self, bulan):
+        with patch('gaji.admin_views.enqueue_proses_gaji'):
+            return self.client.post(
+                '/api/admin/gaji/proses/', {'bulan': bulan}, format='json'
+            )
+
+    def test_only_latest_processed_month_or_the_next_may_run(self):
+        self._processed(date(2026, 4, 1))
+        self._processed(date(2026, 5, 1))
+
+        allowed = self.client.get('/api/admin/gaji/proses/')
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.data['bulan'], ['2026-05', '2026-06'])
+
+        self.assertEqual(self._post('2026-05').status_code, 202)
+        self.assertEqual(self._post('2026-06').status_code, 202)
+        for bulan in ('2026-04', '2026-07', '2025-05'):
+            rejected = self._post(bulan)
+            self.assertEqual(rejected.status_code, 400, bulan)
+            self.assertIn('2026-05', rejected.data['detail'])
+            self.assertIn('2026-06', rejected.data['detail'])
+
+    def test_failed_run_does_not_move_the_window(self):
+        self._processed(date(2026, 5, 1))
+        self._processed(date(2026, 6, 1), status=StatusProsesGaji.FAILED)
+
+        allowed = self.client.get('/api/admin/gaji/proses/')
+        self.assertEqual(allowed.data['bulan'], ['2026-05', '2026-06'])
+        self.assertEqual(self._post('2026-07').status_code, 400)
+
+    def test_window_wraps_the_year(self):
+        self._processed(date(2026, 12, 1))
+        allowed = self.client.get('/api/admin/gaji/proses/')
+        self.assertEqual(allowed.data['bulan'], ['2026-12', '2027-01'])
+        self.assertEqual(self._post('2027-01').status_code, 202)
+
+    def test_any_month_may_run_before_the_first_is_processed(self):
+        allowed = self.client.get('/api/admin/gaji/proses/')
+        self.assertIsNone(allowed.data['bulan'])
+        self.assertEqual(self._post('2020-01').status_code, 202)
+
+        # A succeeded job whose rows were wiped by a state reset does not count.
+        ProsesGajiJob.objects.create(
+            periode=date(2026, 5, 1), status=StatusProsesGaji.SUCCEEDED
+        )
+        self.assertIsNone(self.client.get('/api/admin/gaji/proses/').data['bulan'])
+
     def test_export_bank_transfer_lists_every_employee_for_the_month(self):
         empty = self.client.get('/api/admin/gaji/export/', {'bulan': '2026-11'})
         self.assertEqual(empty.status_code, 404)

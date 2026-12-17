@@ -16,7 +16,7 @@ from dinas.models import Dinas
 from obat.models import TunjanganObat
 
 from .lembur_bayar import hitung_lembur
-from .models import Gaji
+from .models import Gaji, ProsesGajiJob, StatusProsesGaji
 from .ter import ter_fraction
 
 TUNJANGAN_DINAS_PER_HARI = 110_000
@@ -52,6 +52,52 @@ def parse_bulan(value) -> date:
         return date(year, month, 1)
     except ValueError as exc:
         raise ValueError('bulan harus format YYYY-MM.') from exc
+
+
+def next_month(periode: date) -> date:
+    if periode.month == 12:
+        return date(periode.year + 1, 1, 1)
+    return date(periode.year, periode.month + 1, 1)
+
+
+def latest_processed_periode() -> date | None:
+    """The newest month whose Proses Gaji finished and whose rows still exist.
+
+    A failed run does not count, so a half-written month never moves the window
+    forward. Months wiped by a state reset do not count either.
+    """
+    return (
+        ProsesGajiJob.objects.filter(
+            status=StatusProsesGaji.SUCCEEDED,
+            periode__in=Gaji.objects.values('periode'),
+        )
+        .order_by('-periode')
+        .values_list('periode', flat=True)
+        .first()
+    )
+
+
+def prosesable_months() -> list[date] | None:
+    """The months Proses Gaji may run for: the latest processed month (to
+    reprocess it) and the month after it. ``None`` when no month has been
+    processed yet, so any month may be the first.
+    """
+    latest = latest_processed_periode()
+    if latest is None:
+        return None
+    return [latest, next_month(latest)]
+
+
+def proses_bulan_error(periode: date) -> str | None:
+    """Why Proses Gaji may not run for this month, or ``None`` when it may."""
+    allowed = prosesable_months()
+    if allowed is None or date(periode.year, periode.month, 1) in allowed:
+        return None
+    latest, following = allowed
+    return (
+        f'Proses gaji hanya bisa untuk bulan {latest:%Y-%m} (proses ulang) '
+        f'atau {following:%Y-%m}.'
+    )
 
 
 def month_bounds(periode: date) -> tuple[date, date]:

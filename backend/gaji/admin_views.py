@@ -14,7 +14,12 @@ from .access import HasGajiPassword
 from .bank_transfer import export_gaji_bank_transfer_xlsx
 from .jobs import enqueue_proses_gaji
 from .models import ProsesGajiJob, StatusProsesGaji
-from .services import gaji_for_month, parse_bulan
+from .services import (
+    gaji_for_month,
+    parse_bulan,
+    proses_bulan_error,
+    prosesable_months,
+)
 
 _XLSX_CONTENT_TYPE = (
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -52,16 +57,29 @@ def _start_or_attach(periode):
 
 
 class AdminProsesGajiView(APIView):
-    """Start Proses Gaji for a month, or return the job already running."""
+    """Start Proses Gaji for a month, or return the job already running.
+
+    Only the latest processed month (to reprocess it) and the month after it
+    may run. GET lists them; ``bulan`` is null before any month is processed.
+    """
 
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAdminAllowed, HasGajiPassword]
+
+    def get(self, request):
+        allowed = prosesable_months()
+        return Response(
+            {'bulan': None if allowed is None else [f'{m:%Y-%m}' for m in allowed]}
+        )
 
     def post(self, request):
         try:
             periode = parse_bulan(request.data.get('bulan'))
         except ValueError as exc:
             return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        error = proses_bulan_error(periode)
+        if error:
+            return Response({'detail': error}, status=status.HTTP_400_BAD_REQUEST)
         job, created = _start_or_attach(periode)
         if created:
             enqueue_proses_gaji(job.pk)

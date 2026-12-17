@@ -462,6 +462,12 @@ class KaryawanUpdateStatusCsvTests(TestCase):
         self.assertIsNone(self.staff.target_gaji)
         self.assertIsNone(self.staff.bca_transfer)
 
+        rate = self._upload('karyawan_id,rate_lembur\n1000001,20000\n')
+        self.assertFalse(rate.ok)
+        self.assertIn('rate_lembur', rate.errors[0].message)
+        self.staff.refresh_from_db()
+        self.assertEqual(self.staff.rate_lembur, 0)
+
     def test_updates_status_k_tk_for_that_employee_only(self):
         result = self._upload('karyawan_id,status_k_tk\n1000001,k2\n')
         self.assertTrue(result.ok, result.errors)

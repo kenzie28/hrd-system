@@ -314,6 +314,7 @@ export interface Koreksi {
   tipe_display: string
   nominal: number
   tanggal: string
+  memo: string
 }
 
 export interface KoreksiWrite {
@@ -321,6 +322,7 @@ export interface KoreksiWrite {
   tipe: KoreksiTipe
   nominal: number
   tanggal: string
+  memo: string
 }
 
 export interface KoreksiImportError {

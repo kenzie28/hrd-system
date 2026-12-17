@@ -5,6 +5,7 @@ import {
   Button,
   DatePicker,
   Form,
+  Input,
   InputNumber,
   Modal,
   Popconfirm,
@@ -16,18 +17,14 @@ import axios from 'axios'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useKaryawan, useKoreksi, useKoreksiMutations } from '../api/hooks'
 import type { Koreksi, KoreksiTipe } from '../api/types'
-import { formatCurrency } from '../constants'
-
-const TIPE_OPTIONS: { label: string; value: KoreksiTipe }[] = [
-  { label: 'Koreksi Admin', value: 'ADMIN' },
-  { label: 'Koreksi Absensi', value: 'ABSENSI' },
-]
+import { KOREKSI_TIPE_OPTIONS, formatCurrency } from '../constants'
 
 interface KoreksiFormValues {
   karyawan_id: string
   tipe: KoreksiTipe
   nominal: number
   bulan: Dayjs
+  memo?: string
 }
 
 function apiErrorDetail(err: unknown, fallback: string) {
@@ -88,6 +85,7 @@ export function DataKoreksiTab() {
       tipe: row.tipe,
       nominal: row.nominal,
       bulan: dayjs(row.tanggal),
+      memo: row.memo,
     })
     setModalOpen(true)
   }
@@ -104,6 +102,7 @@ export function DataKoreksiTab() {
       tipe: values.tipe,
       nominal: values.nominal,
       tanggal: values.bulan.startOf('month').format('YYYY-MM-DD'),
+      memo: (values.memo ?? '').trim(),
     }
     try {
       if (editing) {
@@ -168,6 +167,12 @@ export function DataKoreksiTab() {
             },
             { title: 'Tanggal', dataIndex: 'tanggal', width: 120 },
             {
+              title: 'Memo',
+              dataIndex: 'memo',
+              ellipsis: true,
+              render: (value: string) => value || '-',
+            },
+            {
               title: 'Aksi',
               width: 160,
               fixed: 'right',
@@ -229,7 +234,7 @@ export function DataKoreksiTab() {
             label="Tipe"
             rules={[{ required: true, message: 'Tipe wajib diisi' }]}
           >
-            <Select placeholder="Pilih tipe" options={TIPE_OPTIONS} />
+            <Select placeholder="Pilih tipe" options={KOREKSI_TIPE_OPTIONS} />
           </Form.Item>
           <Form.Item
             name="nominal"
@@ -260,6 +265,9 @@ export function DataKoreksiTab() {
             rules={[{ required: true, message: 'Bulan wajib diisi' }]}
           >
             <DatePicker picker="month" style={{ width: '100%' }} allowClear={false} />
+          </Form.Item>
+          <Form.Item name="memo" label="Memo">
+            <Input.TextArea rows={3} placeholder="Opsional" />
           </Form.Item>
         </Form>
       </Modal>

@@ -15,6 +15,7 @@ class Koreksi(models.Model):
     tipe = models.CharField(max_length=16, choices=TipeKoreksi.choices)
     nominal = models.BigIntegerField()
     tanggal = models.DateField()
+    memo = models.TextField(blank=True, default='')
 
     class Meta:
         verbose_name_plural = 'Koreksi'

@@ -173,6 +173,7 @@ class StateManagerApiTests(TestCase):
             tipe=TipeKoreksi.ABSENSI,
             nominal=-150_000,
             tanggal=date(2026, 2, 1),
+            memo='Telat, dibatalkan\nbaris kedua',
         )
         TunjanganObat.objects.create(
             karyawan=self.worker,
@@ -329,6 +330,7 @@ class StateManagerApiTests(TestCase):
         self.assertEqual(koreksi.tipe, TipeKoreksi.ABSENSI)
         self.assertEqual(koreksi.nominal, -150_000)
         self.assertEqual(koreksi.tanggal, date(2026, 2, 1))
+        self.assertEqual(koreksi.memo, 'Telat, dibatalkan\nbaris kedua')
         tunjangan = TunjanganObat.objects.get(karyawan_id='1000001')
         self.assertEqual(tunjangan.nominal, 250_000)
         self.assertEqual(tunjangan.bulan, date(2026, 2, 1))
@@ -343,6 +345,32 @@ class StateManagerApiTests(TestCase):
         self.assertTrue(result.ok, result.errors)
         self.assertFalse(Koreksi.objects.exists())
         self.assertTrue(TunjanganObat.objects.exists())
+
+    def test_snapshot_without_koreksi_memo_column_imports_blank_memo(self):
+        rows = list(csv.reader(StringIO(export_state_csv())))
+        out = StringIO()
+        writer = csv.writer(out, lineterminator='\n')
+        table = None
+        memo_index = None
+        for row in rows:
+            if row and row[0] == '__table__':
+                table = row[1] if len(row) > 1 else None
+                memo_index = None
+                writer.writerow(row)
+                continue
+            if table == 'koreksi' and memo_index is None and 'memo' in row:
+                memo_index = row.index('memo')
+            if table == 'koreksi' and memo_index is not None:
+                row = row[:memo_index] + row[memo_index + 1:]
+            writer.writerow(row)
+        legacy = out.getvalue()
+        self.assertNotIn('dibatalkan', legacy)
+
+        result = import_state_csv(legacy)
+        self.assertTrue(result.ok, result.errors)
+        koreksi = Koreksi.objects.get(karyawan_id='1000001')
+        self.assertEqual(koreksi.nominal, -150_000)
+        self.assertEqual(koreksi.memo, '')
 
     def test_snapshot_without_tunjangan_obat_section_imports_as_empty(self):
         self.assertTrue(TunjanganObat.objects.exists())

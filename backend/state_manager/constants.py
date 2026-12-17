@@ -104,6 +104,7 @@ TABLE_COLUMNS = {
         'tipe',
         'nominal',
         'tanggal',
+        'memo',
     ),
     TABLE_TUNJANGAN_OBAT: (
         'id',
@@ -127,6 +128,7 @@ OPTIONAL_TABLE_COLUMNS = {
         'absensi_dihitung',
         'lembur_dibayar',
     }),
+    TABLE_KOREKSI: frozenset({'memo'}),
 }
 
 # Older snapshots may include these columns.

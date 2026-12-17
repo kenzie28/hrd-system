@@ -24,6 +24,7 @@ class KoreksiSerializer(serializers.ModelSerializer):
             'tipe_display',
             'nominal',
             'tanggal',
+            'memo',
         ]
         extra_kwargs = {
             'tipe': {

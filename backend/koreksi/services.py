@@ -1,4 +1,4 @@
-"""CSV import for Koreksi (karyawan_id, tipe, nominal, tanggal)."""
+"""CSV import for Koreksi (karyawan_id, nominal_<tipe>..., tanggal, memo)."""
 from __future__ import annotations
 
 import csv
@@ -14,15 +14,19 @@ from karyawan.models import Karyawan
 from .models import Koreksi, TipeKoreksi
 
 COL_KARYAWAN_ID = 'karyawan_id'
-COL_TIPE = 'tipe'
-COL_NOMINAL = 'nominal'
 COL_TANGGAL = 'tanggal'
-REQUIRED_COLUMNS = [COL_KARYAWAN_ID, COL_TIPE, COL_NOMINAL, COL_TANGGAL]
+COL_MEMO = 'memo'
 
-TIPE_BY_LABEL = {
-    TipeKoreksi.ADMIN.label: TipeKoreksi.ADMIN,
-    TipeKoreksi.ABSENSI.label: TipeKoreksi.ABSENSI,
-}
+
+def nominal_column(tipe: str) -> str:
+    """CSV column holding the nominal for one tipe, e.g. ``nominal_admin``."""
+    return f'nominal_{tipe.lower()}'
+
+
+# One nominal column per TipeKoreksi, so a new tipe gets its own column.
+TIPE_BY_NOMINAL_COLUMN = {nominal_column(tipe): tipe for tipe in TipeKoreksi.values}
+NOMINAL_COLUMNS = list(TIPE_BY_NOMINAL_COLUMN)
+REQUIRED_COLUMNS = [COL_KARYAWAN_ID, *NOMINAL_COLUMNS, COL_TANGGAL, COL_MEMO]
 
 _NOMINAL_RE = re.compile(r'^-?\d+$')
 _BIGINT_MIN = -1 << 63
@@ -85,16 +89,32 @@ def _format_karyawan_id(value: str) -> str:
     return _strip_quote(value).zfill(7)[-7:]
 
 
-def _parse_nominal(value: str) -> tuple[int | None, str | None]:
-    raw = _strip_quote(value)
-    if not raw:
-        return None, 'Kolom nominal wajib diisi.'
+def _parse_nominal(column: str, raw: str) -> tuple[int | None, str | None]:
     if not _NOMINAL_RE.fullmatch(raw):
-        return None, f'Nominal tidak valid: {raw!r}.'
+        return None, f'{column} tidak valid: {raw!r}.'
     number = int(raw)
     if number < _BIGINT_MIN or number > _BIGINT_MAX:
-        return None, f'Nominal di luar batas bilangan bulat: {raw}.'
+        return None, f'{column} di luar batas bilangan bulat: {raw}.'
     return number, None
+
+
+def _parse_tipe_nominal(row: dict) -> tuple[str | None, int | None, str | None]:
+    """Read the one filled ``nominal_<tipe>`` column of a row."""
+    filled = [
+        (column, _strip_quote(row.get(column) or ''))
+        for column in NOMINAL_COLUMNS
+    ]
+    filled = [(column, raw) for column, raw in filled if raw]
+    if not filled:
+        return None, None, f'Isi salah satu kolom: {", ".join(NOMINAL_COLUMNS)}.'
+    if len(filled) > 1:
+        names = ', '.join(column for column, _raw in filled)
+        return None, None, f'Hanya satu kolom nominal yang boleh diisi (terisi: {names}).'
+    column, raw = filled[0]
+    nominal, error = _parse_nominal(column, raw)
+    if error:
+        return None, None, error
+    return TIPE_BY_NOMINAL_COLUMN[column], nominal, None
 
 
 def _parse_tanggal(value: str) -> date | None:
@@ -128,10 +148,11 @@ def _parse_tanggal(value: str) -> date | None:
 def import_koreksi_csv(upload) -> KoreksiImportResult:
     """Validate and insert Koreksi rows from a CSV.
 
-    Columns: karyawan_id, tipe, nominal, tanggal. Delimiter may be comma or
-    semicolon. Every row is inserted, including repeats of an existing
-    karyawan, tipe, and month. All rows are validated before any write.
-    On validation errors nothing is persisted.
+    Columns: karyawan_id, one ``nominal_<tipe>`` per TipeKoreksi, tanggal,
+    memo. Each row fills exactly one nominal column, which sets its tipe; memo
+    may be blank. Delimiter may be comma or semicolon. Every row is inserted,
+    including repeats of an existing karyawan, tipe, and month. All rows are
+    validated before any write. On validation errors nothing is persisted.
     """
     result = KoreksiImportResult()
 
@@ -190,18 +211,7 @@ def import_koreksi_csv(upload) -> KoreksiImportResult:
             )
             continue
 
-        tipe_label = _strip_quote(row.get(COL_TIPE) or '')
-        tipe = TIPE_BY_LABEL.get(tipe_label)
-        if tipe is None:
-            result.errors.append(
-                KoreksiImportError(
-                    row_num,
-                    'Tipe harus Koreksi Admin atau Koreksi Absensi.',
-                )
-            )
-            continue
-
-        nominal, nominal_error = _parse_nominal(row.get(COL_NOMINAL) or '')
+        tipe, nominal, nominal_error = _parse_tipe_nominal(row)
         if nominal_error:
             result.errors.append(KoreksiImportError(row_num, nominal_error))
             continue
@@ -228,6 +238,7 @@ def import_koreksi_csv(upload) -> KoreksiImportResult:
                 tipe=tipe,
                 nominal=nominal,
                 tanggal=tanggal,
+                memo=(row.get(COL_MEMO) or '').strip(),
             )
         )
 

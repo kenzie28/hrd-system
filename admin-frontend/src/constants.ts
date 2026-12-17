@@ -1,4 +1,4 @@
-import type { CutiTipe, HariKerja } from './api/types'
+import type { CutiTipe, HariKerja, KoreksiTipe } from './api/types'
 
 export const HARI_KERJA_OPTIONS: { label: string; value: HariKerja }[] = [
   { label: 'Senin', value: 'SENIN' },
@@ -45,3 +45,11 @@ const currencyFormatter = new Intl.NumberFormat('id-ID', {
 })
 
 export const formatCurrency = (value: number) => currencyFormatter.format(value)
+
+export const KOREKSI_TIPE_OPTIONS: { label: string; value: KoreksiTipe }[] = [
+  { label: 'Koreksi Admin', value: 'ADMIN' },
+  { label: 'Koreksi Absensi', value: 'ABSENSI' },
+]
+
+/** CSV import column for one tipe, e.g. `nominal_admin`. Matches the backend. */
+export const koreksiNominalColumn = (tipe: KoreksiTipe) => `nominal_${tipe.toLowerCase()}`

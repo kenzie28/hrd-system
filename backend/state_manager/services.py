@@ -350,6 +350,7 @@ def export_state_csv() -> str:
             _cell(obj.tipe),
             _cell(obj.nominal),
             _cell(obj.tanggal),
+            _cell(obj.memo),
         ]
         for obj in Koreksi.objects.order_by('id')
     ]
@@ -1204,6 +1205,7 @@ def _normalize_and_validate(tables: dict[str, list[dict]]) -> tuple[dict, list[S
                 'tipe': tipe,
                 'nominal': nominal,
                 'tanggal': tanggal,
+                'memo': row.get('memo') or '',
                 '_line': line,
             }
         )
@@ -1726,6 +1728,7 @@ def _insert_state(typed: dict[str, list[dict]]) -> None:
             tipe=row['tipe'],
             nominal=row['nominal'],
             tanggal=row['tanggal'],
+            memo=row['memo'],
         )
 
     for row in typed[TABLE_TUNJANGAN_OBAT]:

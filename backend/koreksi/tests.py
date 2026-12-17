@@ -7,7 +7,7 @@ from rest_framework.test import APIClient
 
 from karyawan.models import Karyawan
 from koreksi.models import Koreksi, TipeKoreksi
-from koreksi.services import import_koreksi_csv
+from koreksi.services import REQUIRED_COLUMNS, import_koreksi_csv
 
 
 class KoreksiCsvImportTests(TestCase):
@@ -28,10 +28,10 @@ class KoreksiCsvImportTests(TestCase):
 
     def test_inserts_both_types_and_a_second_upload_duplicates_rows(self):
         body = (
-            'karyawan_id,tipe,nominal,tanggal\n'
-            '1000001,Koreksi Admin,-50000,2026-11\n'
-            '1000001,Koreksi Absensi,3000000000,202611\n'
-            "1000001,Koreksi Admin,-50000,2026-11-15\n"
+            'karyawan_id,nominal_admin,nominal_absensi,tanggal,memo\n'
+            '1000001,-50000,,2026-11,Salah input bulan lalu\n'
+            '1000001,,3000000000,202611,\n'
+            "1000001,-50000,,2026-11-15,  spasi  \n"
         )
         result = self._upload(body)
 
@@ -40,17 +40,17 @@ class KoreksiCsvImportTests(TestCase):
         self.assertEqual(result.created, 3)
         rows = list(Koreksi.objects.order_by('id'))
         self.assertEqual(
-            [(row.tipe, row.nominal, row.tanggal) for row in rows],
+            [(row.tipe, row.nominal, row.tanggal, row.memo) for row in rows],
             [
-                (TipeKoreksi.ADMIN, -50000, date(2026, 11, 1)),
-                (TipeKoreksi.ABSENSI, 3_000_000_000, date(2026, 11, 1)),
-                (TipeKoreksi.ADMIN, -50000, date(2026, 11, 1)),
+                (TipeKoreksi.ADMIN, -50000, date(2026, 11, 1), 'Salah input bulan lalu'),
+                (TipeKoreksi.ABSENSI, 3_000_000_000, date(2026, 11, 1), ''),
+                (TipeKoreksi.ADMIN, -50000, date(2026, 11, 1), 'spasi'),
             ],
         )
 
         again = self._upload(
-            'karyawan_id;tipe;nominal;tanggal\n'
-            '1000001;Koreksi Absensi;125000;2026-11-01\n'
+            'karyawan_id;nominal_admin;nominal_absensi;tanggal;memo\n'
+            '1000001;;125000;2026-11-01;Telat dihapus\n'
         )
         self.assertTrue(again.ok, again.errors)
         self.assertEqual(again.created, 1)
@@ -60,35 +60,67 @@ class KoreksiCsvImportTests(TestCase):
             2,
         )
 
-    def test_unknown_karyawan_bad_tipe_and_bad_nominal_write_nothing(self):
-        unknown = self._upload(
+    def test_one_nominal_column_per_tipe(self):
+        self.assertEqual(
+            REQUIRED_COLUMNS,
+            ['karyawan_id', 'nominal_admin', 'nominal_absensi', 'tanggal', 'memo'],
+        )
+
+    def test_exactly_one_nominal_column_must_be_filled(self):
+        both = self._upload(
+            'karyawan_id,nominal_admin,nominal_absensi,tanggal,memo\n'
+            '1000001,-1,2,2026-11,\n'
+        )
+        self.assertFalse(both.ok)
+        self.assertIn('Hanya satu kolom nominal', both.errors[0].message)
+        self.assertIn('nominal_admin, nominal_absensi', both.errors[0].message)
+
+        neither = self._upload(
+            'karyawan_id,nominal_admin,nominal_absensi,tanggal,memo\n'
+            '1000001,,,2026-11,catatan\n'
+        )
+        self.assertFalse(neither.ok)
+        self.assertIn('Isi salah satu kolom', neither.errors[0].message)
+
+        zero = self._upload(
+            'karyawan_id,nominal_admin,nominal_absensi,tanggal,memo\n'
+            '1000001,,0,2026-11,\n'
+        )
+        self.assertTrue(zero.ok, zero.errors)
+        self.assertEqual(Koreksi.objects.get().tipe, TipeKoreksi.ABSENSI)
+
+    def test_old_tipe_nominal_format_is_rejected(self):
+        result = self._upload(
             'karyawan_id,tipe,nominal,tanggal\n'
-            '9999999,Koreksi Admin,-1,2026-11\n'
-            '1000001,Koreksi Admin,-2,2026-11\n'
+            '1000001,Koreksi Admin,-50000,2026-11\n'
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual(result.errors[0].row, 0)
+        self.assertIn('nominal_admin', result.errors[0].message)
+        self.assertIn('memo', result.errors[0].message)
+        self.assertEqual(Koreksi.objects.count(), 0)
+
+    def test_unknown_karyawan_and_bad_nominal_write_nothing(self):
+        unknown = self._upload(
+            'karyawan_id,nominal_admin,nominal_absensi,tanggal,memo\n'
+            '9999999,-1,,2026-11,\n'
+            '1000001,-2,,2026-11,\n'
         )
         self.assertFalse(unknown.ok)
         self.assertIn('tidak ditemukan', unknown.errors[0].message)
         self.assertEqual(Koreksi.objects.count(), 0)
 
-        bad_tipe = self._upload(
-            'karyawan_id,tipe,nominal,tanggal\n'
-            '1000001,Admin,-1,2026-11\n'
-        )
-        self.assertFalse(bad_tipe.ok)
-        self.assertIn('Koreksi Admin', bad_tipe.errors[0].message)
-        self.assertEqual(Koreksi.objects.count(), 0)
-
         bad_nominal = self._upload(
-            'karyawan_id,tipe,nominal,tanggal\n'
-            '1000001,Koreksi Absensi,"1,000",2026-11-01\n'
+            'karyawan_id,nominal_admin,nominal_absensi,tanggal,memo\n'
+            '1000001,,"1,000",2026-11-01,\n'
         )
         self.assertFalse(bad_nominal.ok)
-        self.assertIn('Nominal tidak valid', bad_nominal.errors[0].message)
+        self.assertIn('nominal_absensi tidak valid', bad_nominal.errors[0].message)
         self.assertEqual(Koreksi.objects.count(), 0)
 
         overflow = self._upload(
-            'karyawan_id,tipe,nominal,tanggal\n'
-            '1000001,Koreksi Absensi,9223372036854775808,2026-11\n'
+            'karyawan_id,nominal_admin,nominal_absensi,tanggal,memo\n'
+            '1000001,,9223372036854775808,2026-11,\n'
         )
         self.assertFalse(overflow.ok)
         self.assertIn('batas', overflow.errors[0].message)
@@ -97,11 +129,13 @@ class KoreksiCsvImportTests(TestCase):
     def test_pads_karyawan_id_and_strips_excel_quote(self):
         Karyawan.objects.create(karyawan_id='0000001', nama='Ani', level=1)
         result = self._upload(
-            'karyawan_id,tipe,nominal,tanggal\n'
-            "'1,Koreksi Admin,10,2026-02-01\n"
+            'karyawan_id,nominal_admin,nominal_absensi,tanggal,memo\n'
+            "'1,'10,,2026-02-01,\n"
         )
         self.assertTrue(result.ok, result.errors)
-        self.assertEqual(Koreksi.objects.get().karyawan_id, '0000001')
+        row = Koreksi.objects.get()
+        self.assertEqual(row.karyawan_id, '0000001')
+        self.assertEqual(row.nominal, 10)
 
 
 class AdminKoreksiApiTests(TestCase):
@@ -125,9 +159,9 @@ class AdminKoreksiApiTests(TestCase):
         upload = SimpleUploadedFile(
             'koreksi.csv',
             (
-                'karyawan_id,tipe,nominal,tanggal\n'
-                '1000001,Koreksi Admin,-50000,2026-11-01\n'
-                '1000001,Koreksi Absensi,125000,2026-10\n'
+                'karyawan_id,nominal_admin,nominal_absensi,tanggal,memo\n'
+                '1000001,-50000,,2026-11-01,Potongan seragam\n'
+                '1000001,,125000,2026-10,\n'
             ).encode(),
             content_type='text/csv',
         )
@@ -148,6 +182,7 @@ class AdminKoreksiApiTests(TestCase):
         self.assertEqual(listed.data[0]['nominal'], -50000)
         self.assertEqual(listed.data[0]['karyawan_nama'], 'Budi')
         self.assertEqual(listed.data[0]['tanggal'], '2026-11-01')
+        self.assertEqual(listed.data[0]['memo'], 'Potongan seragam')
 
     def test_create_update_and_delete(self):
         created = self.client.post(
@@ -161,6 +196,7 @@ class AdminKoreksiApiTests(TestCase):
             format='json',
         )
         self.assertEqual(created.status_code, 201, created.content)
+        self.assertEqual(created.data['memo'], '')
         self.assertEqual(created.data['tipe'], 'ADMIN')
         self.assertEqual(created.data['tipe_display'], 'Koreksi Admin')
         self.assertEqual(created.data['nominal'], -50000)
@@ -172,7 +208,12 @@ class AdminKoreksiApiTests(TestCase):
 
         updated = self.client.patch(
             f'/api/admin/koreksi/{pk}/',
-            {'tipe': 'ABSENSI', 'nominal': 125000, 'tanggal': '2026-12-20'},
+            {
+                'tipe': 'ABSENSI',
+                'nominal': 125000,
+                'tanggal': '2026-12-20',
+                'memo': 'Lupa absen pulang',
+            },
             format='json',
         )
         self.assertEqual(updated.status_code, 200, updated.content)
@@ -181,6 +222,7 @@ class AdminKoreksiApiTests(TestCase):
         self.assertEqual(updated.data['nominal'], 125000)
         self.assertEqual(updated.data['karyawan_id'], '1000001')
         self.assertEqual(updated.data['tanggal'], '2026-12-01')
+        self.assertEqual(updated.data['memo'], 'Lupa absen pulang')
 
         deleted = self.client.delete(f'/api/admin/koreksi/{pk}/')
         self.assertEqual(deleted.status_code, 204)

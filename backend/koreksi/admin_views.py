@@ -43,7 +43,7 @@ class AdminKoreksiViewSet(viewsets.ModelViewSet):
 
 
 class AdminKoreksiImportView(APIView):
-    """CSV upload endpoint: columns karyawan_id,tipe,nominal,tanggal."""
+    """CSV upload endpoint: columns karyawan_id, nominal_<tipe>..., tanggal, memo."""
 
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAdminAllowed]

@@ -14,6 +14,9 @@ import type { UploadFile, UploadProps } from 'antd'
 import { useKoreksiImport } from '../api/hooks'
 import type { KoreksiImportResult } from '../api/types'
 import { ImportErrorCsvDownload } from '../components/ImportErrorCsvDownload'
+import { KOREKSI_TIPE_OPTIONS, koreksiNominalColumn } from '../constants'
+
+const NOMINAL_COLUMNS = KOREKSI_TIPE_OPTIONS.map((option) => koreksiNominalColumn(option.value))
 
 function hasHeaderErrors(result: KoreksiImportResult) {
   return result.errors.some((e) => e.row === 0)
@@ -121,27 +124,30 @@ function ImportResultPanel({ result }: { result: KoreksiImportResult }) {
   )
 }
 
-const EXAMPLE_HEADERS = ['karyawan_id', 'tipe', 'nominal', 'tanggal'] as const
+const EXAMPLE_HEADERS = ['karyawan_id', ...NOMINAL_COLUMNS, 'tanggal', 'memo']
 
+const EXAMPLE_NOMINALS = ['-50000', '125000']
+const EXAMPLE_TANGGAL = ['2026-11-01', '202611']
+const EXAMPLE_MEMOS = ['Potongan seragam', '']
+
+/** One example row per tipe, each filling only its own nominal column. */
 const EXAMPLE_ROWS = [
-  {
-    row: 1,
-    values: [...EXAMPLE_HEADERS],
-    isHeader: true,
-  },
-  {
-    row: 2,
-    values: ['1000001', 'Koreksi Admin', '-50000', '2026-11-01'],
+  { row: 1, values: EXAMPLE_HEADERS, isHeader: true },
+  ...NOMINAL_COLUMNS.map((_, filled) => ({
+    row: filled + 2,
+    values: [
+      '1000001',
+      ...NOMINAL_COLUMNS.map((_, i) =>
+        i === filled ? EXAMPLE_NOMINALS[filled % EXAMPLE_NOMINALS.length] : '',
+      ),
+      EXAMPLE_TANGGAL[filled % EXAMPLE_TANGGAL.length],
+      EXAMPLE_MEMOS[filled % EXAMPLE_MEMOS.length],
+    ],
     isHeader: false,
-  },
-  {
-    row: 3,
-    values: ['1000001', 'Koreksi Absensi', '125000', '202611'],
-    isHeader: false,
-  },
-] as const
+  })),
+]
 
-const COL_LETTERS = ['A', 'B', 'C', 'D']
+const COL_LETTERS = EXAMPLE_HEADERS.map((_, i) => String.fromCharCode(65 + i))
 
 const sheetCell: CSSProperties = {
   border: '1px solid #d0d7de',
@@ -264,15 +270,19 @@ export function ImportKoreksiTab() {
       <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>
         Unggah file CSV dengan kolom{' '}
         <Typography.Text code>karyawan_id</Typography.Text>,{' '}
-        <Typography.Text code>tipe</Typography.Text> (
-        <Typography.Text code>Koreksi Admin</Typography.Text> atau{' '}
-        <Typography.Text code>Koreksi Absensi</Typography.Text>),{' '}
-        <Typography.Text code>nominal</Typography.Text>, dan{' '}
+        {KOREKSI_TIPE_OPTIONS.map((option) => (
+          <span key={option.value}>
+            <Typography.Text code>{koreksiNominalColumn(option.value)}</Typography.Text> (
+            {option.label}),{' '}
+          </span>
+        ))}
         <Typography.Text code>tanggal</Typography.Text> (
         <Typography.Text code>YYYY-MM-DD</Typography.Text>,{' '}
         <Typography.Text code>YYYY-MM</Typography.Text>, atau{' '}
-        <Typography.Text code>YYYYMM</Typography.Text>). Setiap baris menambah koreksi baru.
-        Mengunggah file yang sama lagi akan membuat baris duplikat.
+        <Typography.Text code>YYYYMM</Typography.Text>), dan{' '}
+        <Typography.Text code>memo</Typography.Text> (boleh kosong). Isi tepat satu kolom
+        nominal per baris; kolom itu menentukan tipe koreksinya. Setiap baris menambah koreksi
+        baru. Mengunggah file yang sama lagi akan membuat baris duplikat.
       </Typography.Paragraph>
 
       <ContohSheet />

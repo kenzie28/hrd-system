@@ -79,6 +79,26 @@ def _without_column(csv_text: str, table: str, column: str) -> str:
     return out.getvalue()
 
 
+def _with_karyawan_value(csv_text: str, column: str, value: str) -> str:
+    """Set one column on karyawan 1000001 in a snapshot."""
+    rows = list(csv.reader(StringIO(csv_text)))
+    out = StringIO()
+    writer = csv.writer(out, lineterminator='\n')
+    in_table = False
+    header = None
+    for row in rows:
+        if row and row[0] == '__table__':
+            in_table = len(row) > 1 and row[1] == 'karyawan'
+            header = None
+        elif in_table and header is None:
+            header = row
+        elif in_table and row and row[0] == '1000001':
+            row = list(row)
+            row[header.index(column)] = value
+        writer.writerow(row)
+    return out.getvalue()
+
+
 def _without_table(csv_text: str, table: str) -> str:
     """Drop one __table__ section, as an older snapshot would."""
     rows = list(csv.reader(StringIO(csv_text)))
@@ -445,7 +465,7 @@ class StateManagerApiTests(TestCase):
         self.worker.save(update_fields=['base_gaji'])
         csv_text = export_state_csv()
         self.assertIn(
-            'karyawan_id,nama,lokasi_kerja_id,jabatan,wilayah,level,user_id,must_change_password,cuti_tahunan,base_gaji,gaji_bulanan,target_gaji,bca_transfer,status_k_tk,akumulasi_lembur,absensi_dihitung,lembur_dibayar',
+            'karyawan_id,nama,lokasi_kerja_id,jabatan,wilayah,level,user_id,must_change_password,cuti_tahunan,base_gaji,gaji_bulanan,target_gaji,bca_transfer,status_k_tk,akumulasi_lembur,absensi_dihitung,lembur_dibayar,rate_lembur',
             csv_text,
         )
 
@@ -462,18 +482,18 @@ class StateManagerApiTests(TestCase):
         self.worker.target_gaji = 8_000_000
         self.worker.bca_transfer = 250_000
         self.worker.status_k_tk = 'K1'
-        self.worker.akumulasi_lembur = 3
         self.worker.absensi_dihitung = False
         self.worker.lembur_dibayar = True
+        self.worker.rate_lembur = 20_000
         self.worker.save(
             update_fields=[
                 'gaji_bulanan',
                 'target_gaji',
                 'bca_transfer',
                 'status_k_tk',
-                'akumulasi_lembur',
                 'absensi_dihitung',
                 'lembur_dibayar',
+                'rate_lembur',
             ]
         )
         csv_text = export_state_csv()
@@ -485,13 +505,14 @@ class StateManagerApiTests(TestCase):
         self.assertEqual(worker.target_gaji, 8_000_000)
         self.assertEqual(worker.bca_transfer, 250_000)
         self.assertEqual(worker.status_k_tk, 'K1')
-        self.assertEqual(worker.akumulasi_lembur, 3)
+        self.assertEqual(worker.akumulasi_lembur, 0)
         self.assertFalse(worker.absensi_dihitung)
         self.assertTrue(worker.lembur_dibayar)
+        self.assertEqual(worker.rate_lembur, 20_000)
 
         legacy_family = csv_text.replace(
-            'akumulasi_lembur,absensi_dihitung,lembur_dibayar\n',
-            'akumulasi_lembur,absensi_dihitung,lembur_dibayar,jumlah_anak,nikah\n',
+            'akumulasi_lembur,absensi_dihitung,lembur_dibayar,rate_lembur\n',
+            'akumulasi_lembur,absensi_dihitung,lembur_dibayar,rate_lembur,jumlah_anak,nikah\n',
             1,
         )
         legacy_family_result = import_state_csv(legacy_family)
@@ -507,6 +528,7 @@ class StateManagerApiTests(TestCase):
             'akumulasi_lembur',
             'absensi_dihitung',
             'lembur_dibayar',
+            'rate_lembur',
         ):
             legacy_text = _without_column(legacy_text, 'karyawan', column)
         legacy = import_state_csv(legacy_text)
@@ -519,6 +541,33 @@ class StateManagerApiTests(TestCase):
         self.assertEqual(worker.akumulasi_lembur, 0)
         self.assertTrue(worker.absensi_dihitung)
         self.assertFalse(worker.lembur_dibayar)
+        self.assertEqual(worker.rate_lembur, 0)
+
+    def test_lembur_rule_on_import(self):
+        self.worker.akumulasi_lembur = 3
+        self.worker.save(update_fields=['akumulasi_lembur'])
+        csv_text = _without_column(export_state_csv(), 'karyawan', 'rate_lembur')
+
+        # An older snapshot can hold a paid employee with banked hours:
+        # those hours are dropped, as migration karyawan 0015 does.
+        paid_banked = _with_karyawan_value(csv_text, 'lembur_dibayar', 'true')
+        result = import_state_csv(paid_banked)
+        self.assertTrue(result.ok, result.errors)
+        worker = Karyawan.objects.get(pk='1000001')
+        self.assertTrue(worker.lembur_dibayar)
+        self.assertEqual(worker.akumulasi_lembur, 0)
+        self.assertEqual(worker.rate_lembur, 0)
+
+        unpaid_rated = _with_karyawan_value(
+            export_state_csv(), 'rate_lembur', '20000'
+        )
+        unpaid_rated = _with_karyawan_value(unpaid_rated, 'lembur_dibayar', 'false')
+        rejected = import_state_csv(unpaid_rated)
+        self.assertFalse(rejected.ok)
+        self.assertTrue(
+            any('rate_lembur harus 0' in error.message for error in rejected.errors),
+            rejected.errors,
+        )
 
     def test_legacy_gaji_section_is_skipped(self):
         csv_text = export_state_csv()

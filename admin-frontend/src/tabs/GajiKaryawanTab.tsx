@@ -1,5 +1,5 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from 'react'
-import { EditOutlined, FilterOutlined } from '@ant-design/icons'
+import { EditOutlined, ExclamationCircleFilled, FilterOutlined } from '@ant-design/icons'
 import {
   App,
   Alert,
@@ -16,6 +16,7 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -45,7 +46,11 @@ const FIELD_LABELS = {
   target_gaji: 'Target Gaji',
   bca_transfer: 'BCA Transfer',
   absensi_dihitung: 'Absensi dihitung',
+  lembur_dibayar: 'Lembur dibayar',
+  rate_lembur: 'Rate Lembur (per jam)',
 } as const
+
+const RATE_KOSONG_LABEL = 'Rate lembur belum diisi'
 
 interface GajiKaryawanFilters {
   karyawan_id: string
@@ -62,6 +67,7 @@ interface GajiKaryawanFilters {
   bcaMin: number | null
   bcaMax: number | null
   absensi: Array<'ya' | 'tidak'>
+  rateKosong: boolean
 }
 
 interface GajiKaryawanFormValues {
@@ -74,6 +80,13 @@ interface GajiKaryawanFormValues {
   target_gaji: number | null
   bca_transfer: number | null
   absensi_dihitung: boolean
+  lembur_dibayar: boolean
+  rate_lembur: number | null
+}
+
+/** Paid lembur with rate 0 pays nothing, so the admin is asked to set the rate. */
+function needsRateLembur(row: GajiKaryawan) {
+  return row.lembur_dibayar && row.rate_lembur === 0
 }
 
 function emptyFilters(): GajiKaryawanFilters {
@@ -92,6 +105,7 @@ function emptyFilters(): GajiKaryawanFilters {
     bcaMin: null,
     bcaMax: null,
     absensi: [],
+    rateKosong: false,
   }
 }
 
@@ -150,6 +164,7 @@ function countActiveFilters(filters: GajiKaryawanFilters) {
   if (filters.targetMin != null || filters.targetMax != null) count += 1
   if (filters.bcaMin != null || filters.bcaMax != null) count += 1
   if (filters.absensi.length > 0) count += 1
+  if (filters.rateKosong) count += 1
   return count
 }
 
@@ -339,6 +354,12 @@ function FilterFields({
             onChange={(vals) => patch({ absensi: vals as Array<'ya' | 'tidak'> })}
           />
         </div>
+        <Checkbox
+          checked={filters.rateKosong}
+          onChange={(event) => patch({ rateKosong: event.target.checked })}
+        >
+          {RATE_KOSONG_LABEL}
+        </Checkbox>
         <Button
           size="small"
           disabled={countActiveFilters(filters) === 0}
@@ -365,6 +386,7 @@ function matchesFilters(row: GajiKaryawan, filters: GajiKaryawanFilters) {
     const wantsCounted = filters.absensi[0] === 'ya'
     if (row.absensi_dihitung !== wantsCounted) return false
   }
+  if (filters.rateKosong && !needsRateLembur(row)) return false
   return true
 }
 
@@ -376,6 +398,7 @@ export function GajiKaryawanTab() {
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<GajiKaryawan | null>(null)
   const [form] = Form.useForm<GajiKaryawanFormValues>()
+  const lemburDibayar = Form.useWatch('lembur_dibayar', form)
 
   const setFiltersAndResetPage: Dispatch<SetStateAction<GajiKaryawanFilters>> = (action) => {
     setFilters(action)
@@ -387,6 +410,7 @@ export function GajiKaryawanTab() {
     [data, filters],
   )
   const activeFilters = countActiveFilters(filters)
+  const rateKosongCount = useMemo(() => (data ?? []).filter(needsRateLembur).length, [data])
 
   const openEdit = (record: GajiKaryawan) => {
     setEditing(record)
@@ -400,6 +424,8 @@ export function GajiKaryawanTab() {
       target_gaji: record.target_gaji,
       bca_transfer: record.bca_transfer,
       absensi_dihitung: record.absensi_dihitung,
+      lembur_dibayar: record.lembur_dibayar,
+      rate_lembur: record.rate_lembur,
     })
   }
 
@@ -423,6 +449,8 @@ export function GajiKaryawanTab() {
         target_gaji: values.target_gaji ?? null,
         bca_transfer: values.bca_transfer ?? null,
         absensi_dihitung: values.absensi_dihitung,
+        lembur_dibayar: values.lembur_dibayar,
+        rate_lembur: values.lembur_dibayar ? (values.rate_lembur ?? 0) : 0,
       })
       message.success('Karyawan diperbarui')
       setEditing(null)
@@ -433,7 +461,29 @@ export function GajiKaryawanTab() {
 
   const columns: ColumnsType<GajiKaryawan> = [
     { title: FIELD_LABELS.karyawan_id, dataIndex: 'karyawan_id', width: 120 },
-    { title: FIELD_LABELS.nama, dataIndex: 'nama', width: 180 },
+    {
+      title: FIELD_LABELS.nama,
+      dataIndex: 'nama',
+      width: 200,
+      render: (value: string, record) =>
+        needsRateLembur(record) ? (
+          <Space size={4}>
+            <Tooltip title="Lembur dibayar, tetapi rate lembur masih 0. Klik untuk mengisi rate lembur.">
+              <Button
+                type="text"
+                size="small"
+                danger
+                icon={<ExclamationCircleFilled />}
+                aria-label={`Isi rate lembur untuk ${value}`}
+                onClick={() => openEdit(record)}
+              />
+            </Tooltip>
+            <span>{value}</span>
+          </Space>
+        ) : (
+          value
+        ),
+    },
     { title: FIELD_LABELS.level, dataIndex: 'level', width: 80 },
     {
       title: FIELD_LABELS.jabatan,
@@ -482,6 +532,26 @@ export function GajiKaryawanTab() {
       render: (value: boolean) => (value ? 'Ya' : 'Tidak'),
     },
     {
+      title: FIELD_LABELS.lembur_dibayar,
+      dataIndex: 'lembur_dibayar',
+      width: 140,
+      render: (value: boolean) => (value ? 'Ya' : 'Tidak'),
+    },
+    {
+      title: FIELD_LABELS.rate_lembur,
+      dataIndex: 'rate_lembur',
+      width: 170,
+      align: 'right',
+      render: (value: number, record) => {
+        if (!record.lembur_dibayar) return '—'
+        return needsRateLembur(record) ? (
+          <Typography.Text type="danger">{formatCurrency(value)}</Typography.Text>
+        ) : (
+          formatCurrency(value)
+        )
+      },
+    },
+    {
       key: 'aksi',
       title: 'Aksi',
       width: 90,
@@ -500,6 +570,27 @@ export function GajiKaryawanTab() {
 
   return (
     <>
+      {rateKosongCount > 0 ? (
+        <Alert
+          type="error"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message={`${rateKosongCount} karyawan lembur dibayar, tetapi rate lembur masih 0`}
+          description="Lembur mereka tidak dibayar sampai rate lembur diisi. Klik Edit pada karyawan bertanda merah, lalu isi Rate Lembur."
+          action={
+            filters.rateKosong ? null : (
+              <Button
+                size="small"
+                danger
+                onClick={() => setFiltersAndResetPage((prev) => ({ ...prev, rateKosong: true }))}
+              >
+                Tampilkan
+              </Button>
+            )
+          }
+        />
+      ) : null}
+
       <Space wrap style={{ marginBottom: 16 }}>
         <Badge count={activeFilters} size="small">
           <Popover
@@ -615,6 +706,14 @@ export function GajiKaryawanTab() {
               {filters.absensi.map((value) => (value === 'ya' ? 'Ya' : 'Tidak')).join(', ')}
             </Tag>
           ) : null}
+          {filters.rateKosong ? (
+            <Tag
+              closable
+              onClose={() => setFiltersAndResetPage((prev) => ({ ...prev, rateKosong: false }))}
+            >
+              {RATE_KOSONG_LABEL}
+            </Tag>
+          ) : null}
           <Button type="link" size="small" onClick={() => setFiltersAndResetPage(emptyFilters())}>
             Reset
           </Button>
@@ -724,6 +823,38 @@ export function GajiKaryawanTab() {
             valuePropName="checked"
           >
             <Switch checkedChildren="Ya" unCheckedChildren="Tidak" />
+          </Form.Item>
+          <Form.Item
+            name="lembur_dibayar"
+            label={FIELD_LABELS.lembur_dibayar}
+            valuePropName="checked"
+            extra="Lembur dibayar hanya bisa dinyalakan jika akumulasi lembur 0."
+          >
+            <Switch
+              checkedChildren="Ya"
+              unCheckedChildren="Tidak"
+              onChange={(checked) => {
+                if (!checked) form.setFieldValue('rate_lembur', 0)
+              }}
+            />
+          </Form.Item>
+          <Form.Item
+            name="rate_lembur"
+            label={FIELD_LABELS.rate_lembur}
+            rules={[integerRule('Rate lembur')]}
+            extra={
+              lemburDibayar
+                ? 'Gaji lembur = jam lembur × rate lembur. Rate 0 berarti lembur tidak dibayar.'
+                : 'Harus 0 karena lembur tidak dibayar.'
+            }
+          >
+            <InputNumber
+              min={0}
+              precision={0}
+              controls={false}
+              disabled={!lemburDibayar}
+              style={{ width: '100%' }}
+            />
           </Form.Item>
         </Form>
       </Modal>

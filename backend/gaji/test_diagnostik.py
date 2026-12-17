@@ -14,11 +14,6 @@ from gaji.diagnostik import (
     SHEET_TER,
     TER_NO_CEILING,
 )
-from gaji.lembur_bayar import (
-    UPAH_HARI_LEMBUR,
-    UPAH_JAM_LEMBUR_DENOMINATOR,
-    UPAH_JAM_LEMBUR_NUMERATOR,
-)
 from gaji.services import (
     _BPJS_OF_BASE,
     _JP_AGE_CUTOFF,
@@ -46,6 +41,8 @@ class GajiDiagnostikExportTests(TestCase):
             status_k_tk=StatusKTk.TK,
             no_bpjs='1234567890123456',
             tanggal_lahir=date(1990, 5, 1),
+            lembur_dibayar=True,
+            rate_lembur=20_000,
         )
         self.periode = date(2026, 11, 1)
         self.token = Token.objects.create(user=self.admin.user)
@@ -99,6 +96,8 @@ class GajiDiagnostikExportTests(TestCase):
         self.assertEqual(row['gaji_bulanan'], 6_000_000)
         self.assertEqual(row['gaji_tambahan'], 0)
         self.assertIsNone(row['bca_transfer'])
+        self.assertEqual(row['lembur_dibayar'], 1)
+        self.assertEqual(row['rate_lembur'], 20_000)
         self.assertNotIn('gaji_tambahan', row['net_exact'])
         self.assertNotIn('gaji_tambahan', row['total_exact'])
         self.assertNotIn('bca_transfer', row['total_gaji'])
@@ -121,14 +120,21 @@ class GajiDiagnostikExportTests(TestCase):
             self.assertTrue(str(row[key]).startswith('='), key)
         self.assertIn('SUMPRODUCT', row['ter_fraction'])
         self.assertTrue(str(row['gaji_lembur_exact']).startswith('=IF('))
-        self.assertIn(SHEET_KONSTANTA, row['gaji_lembur_exact'])
-        self.assertIn('MAX(0,', row['total_gaji'])
+        self.assertNotIn(SHEET_KONSTANTA, row['gaji_lembur_exact'])
         headers = [cell.value for cell in ws[1]]
         budi_row = next(
             index
             for index in range(2, ws.max_row + 1)
             if ws.cell(index, 1).value == '1000001'
         )
+        for field in ('jam_lembur', 'rate_lembur'):
+            ref = f'{get_column_letter(headers.index(field) + 1)}{budi_row}'
+            self.assertIn(ref, row['gaji_lembur_exact'])
+        self.assertNotIn(
+            f'{get_column_letter(headers.index("hari_lembur") + 1)}{budi_row}',
+            row['gaji_lembur_exact'],
+        )
+        self.assertIn('MAX(0,', row['total_gaji'])
         total_exact = ws.cell(
             budi_row, headers.index('total_exact') + 1
         ).value
@@ -162,13 +168,7 @@ class GajiDiagnostikExportTests(TestCase):
             konstanta['TUNJANGAN_DINAS_PER_HARI'], TUNJANGAN_DINAS_PER_HARI
         )
         self.assertEqual(konstanta['JP_AGE_CUTOFF'], _JP_AGE_CUTOFF)
-        self.assertEqual(
-            konstanta['UPAH_JAM_LEMBUR_NUMERATOR'], UPAH_JAM_LEMBUR_NUMERATOR
-        )
-        self.assertEqual(
-            konstanta['UPAH_JAM_LEMBUR_DENOMINATOR'], UPAH_JAM_LEMBUR_DENOMINATOR
-        )
-        self.assertEqual(konstanta['UPAH_HARI_LEMBUR'], UPAH_HARI_LEMBUR)
+        self.assertFalse([name for name in konstanta if 'LEMBUR' in name])
         for field, rate in _BPJS_OF_BASE:
             self.assertAlmostEqual(konstanta[f'rate_{field}'], float(rate))
 

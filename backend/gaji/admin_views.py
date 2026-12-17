@@ -7,7 +7,7 @@ from rest_framework.authentication import TokenAuthentication
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from karyawan.models import Karyawan
+from karyawan.models import Karyawan, lembur_conflict
 from karyawan.permissions import IsAdminAllowed
 
 from .access import HasGajiPassword
@@ -116,6 +116,7 @@ _GAJI_KARYAWAN_FIELDS = (
     'bca_transfer',
     'absensi_dihitung',
     'lembur_dibayar',
+    'rate_lembur',
 )
 
 _EDITABLE_GAJI_KARYAWAN_FIELDS = frozenset(
@@ -130,12 +131,19 @@ _EDITABLE_GAJI_KARYAWAN_FIELDS = frozenset(
         'bca_transfer',
         'absensi_dihitung',
         'lembur_dibayar',
+        'rate_lembur',
     }
 )
 
 _NULLABLE_WAGE_FIELDS = frozenset({'target_gaji', 'bca_transfer'})
 
 _BOOLEAN_GAJI_KARYAWAN_FIELDS = frozenset({'absensi_dihitung', 'lembur_dibayar'})
+
+_AMOUNT_LABELS = {
+    'base_gaji': 'Base gaji',
+    'gaji_bulanan': 'Gaji bulanan',
+    'rate_lembur': 'Rate lembur',
+}
 
 # Same ceiling as the wage CSV import.
 _WAGE_MAX = (1 << 63) - 1
@@ -168,8 +176,8 @@ def _clean_gaji_karyawan_value(field, value):
         if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 9:
             return None, 'Level harus bilangan 0 sampai 9.'
         return value, None
-    if field in ('base_gaji', 'gaji_bulanan'):
-        label = 'Base gaji' if field == 'base_gaji' else 'Gaji bulanan'
+    if field in _AMOUNT_LABELS:
+        label = _AMOUNT_LABELS[field]
         if (
             isinstance(value, bool)
             or not isinstance(value, int)
@@ -233,19 +241,35 @@ class AdminGajiKaryawanListView(APIView):
 
 
 class AdminGajiKaryawanDetailView(APIView):
-    """Update any wage field for one employee. Omitted fields stay as they are."""
+    """Update any wage field for one employee. Omitted fields stay as they are.
+
+    The lembur rule is checked on the result: a paid employee must have no
+    banked hours, and an unpaid one must have rate_lembur 0.
+    """
 
     authentication_classes = [TokenAuthentication]
     permission_classes = [IsAdminAllowed, HasGajiPassword]
 
     def patch(self, request, pk):
-        karyawan = get_object_or_404(Karyawan, pk=pk)
+        get_object_or_404(Karyawan, pk=pk)
         updates, error = _clean_gaji_karyawan_updates(request.data)
         if error:
             return Response({'detail': error}, status=status.HTTP_400_BAD_REQUEST)
-        for field, value in updates.items():
-            setattr(karyawan, field, value)
-        karyawan.save(update_fields=list(updates))
+        with transaction.atomic():
+            # Locked so Proses Gaji cannot bank hours between the check and the save.
+            karyawan = get_object_or_404(Karyawan.objects.select_for_update(), pk=pk)
+            for field, value in updates.items():
+                setattr(karyawan, field, value)
+            error = lembur_conflict(
+                karyawan.lembur_dibayar,
+                karyawan.rate_lembur,
+                karyawan.akumulasi_lembur,
+            )
+            if error:
+                return Response(
+                    {'detail': error}, status=status.HTTP_400_BAD_REQUEST
+                )
+            karyawan.save(update_fields=list(updates))
         return Response(_gaji_karyawan_row(karyawan.pk))
 
 

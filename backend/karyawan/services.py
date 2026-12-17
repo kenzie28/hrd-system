@@ -11,7 +11,7 @@ from django.db import transaction
 from absensi.invalidation import enqueue_location_changes
 from lokasi.models import Lokasi
 
-from .models import JenisKelamin, Karyawan, StatusKTk
+from .models import JenisKelamin, Karyawan, StatusKTk, lembur_conflict
 
 DEFAULT_PORTAL_PASSWORD = '123'
 
@@ -1133,6 +1133,7 @@ COL_TARGET_GAJI = 'target_gaji'
 COL_BCA_TRANSFER = 'bca_transfer'
 COL_ABSENSI_DIHITUNG = 'absensi_dihitung'
 COL_LEMBUR_DIBAYAR = 'lembur_dibayar'
+COL_RATE_LEMBUR = 'rate_lembur'
 WAGE_UPDATE_OPTIONAL_COLUMNS = [
     COL_BASE_GAJI,
     COL_GAJI_BULANAN,
@@ -1140,9 +1141,10 @@ WAGE_UPDATE_OPTIONAL_COLUMNS = [
     COL_BCA_TRANSFER,
     COL_ABSENSI_DIHITUNG,
     COL_LEMBUR_DIBAYAR,
+    COL_RATE_LEMBUR,
 ]
 _WAGE_UPDATE_NULLABLE = frozenset({COL_TARGET_GAJI, COL_BCA_TRANSFER})
-_WAGE_UPDATE_AMOUNTS = frozenset({COL_BASE_GAJI, COL_GAJI_BULANAN})
+_WAGE_UPDATE_AMOUNTS = frozenset({COL_BASE_GAJI, COL_GAJI_BULANAN, COL_RATE_LEMBUR})
 _WAGE_UPDATE_BOOLEANS = frozenset({COL_ABSENSI_DIHITUNG, COL_LEMBUR_DIBAYAR})
 _CSV_BOOL_TRUE = frozenset({'ya', 'true', 'yes', '1'})
 _CSV_BOOL_FALSE = frozenset({'tidak', 'false', 'no', '0'})
@@ -1303,7 +1305,9 @@ def import_gaji_karyawan_update_csv(upload) -> KaryawanImportResult:
     Required column: karyawan_id (must already exist).
     Any other recognized column present in the header is applied to every row.
     Empty cells clear target_gaji and bca_transfer. Empty cells are rejected
-    for base_gaji, gaji_bulanan, absensi_dihitung, and lembur_dibayar.
+    for base_gaji, gaji_bulanan, absensi_dihitung, lembur_dibayar, and
+    rate_lembur. Each row's resulting lembur_dibayar, rate_lembur, and
+    akumulasi_lembur must follow ``lembur_conflict``.
     All rows are validated before any write.
     """
     result = KaryawanImportResult(
@@ -1420,10 +1424,22 @@ def import_gaji_karyawan_update_csv(upload) -> KaryawanImportResult:
         )
         return result
 
+    with transaction.atomic():
+        # Rows stay locked from the lembur check to the write, so Proses Gaji
+        # cannot bank hours for a row this file turns to lembur_dibayar.
+        return _write_gaji_karyawan_updates(result, pending, update_columns)
+
+
+def _write_gaji_karyawan_updates(
+    result: KaryawanImportResult,
+    pending: list[tuple[int, str, dict]],
+    update_columns: list[str],
+) -> KaryawanImportResult:
+    """Check every row against the database, then write all of them or none."""
     ids = [karyawan_id for _, karyawan_id, _ in pending]
     found = {
         karyawan.karyawan_id: karyawan
-        for karyawan in Karyawan.objects.filter(karyawan_id__in=ids)
+        for karyawan in Karyawan.objects.select_for_update().filter(karyawan_id__in=ids)
     }
     missing_rows = [
         (row_num, karyawan_id)
@@ -1441,13 +1457,23 @@ def import_gaji_karyawan_update_csv(upload) -> KaryawanImportResult:
         return result
 
     to_update: list[Karyawan] = []
-    for _, karyawan_id, fields in pending:
+    for row_num, karyawan_id, fields in pending:
         karyawan = found[karyawan_id]
         for attr, value in fields.items():
             setattr(karyawan, attr, value)
+        conflict = lembur_conflict(
+            karyawan.lembur_dibayar, karyawan.rate_lembur, karyawan.akumulasi_lembur
+        )
+        if conflict:
+            result.errors.append(
+                KaryawanImportError(row_num, f'karyawan_id "{karyawan_id}": {conflict}')
+            )
+            continue
         to_update.append(karyawan)
 
-    with transaction.atomic():
-        Karyawan.objects.bulk_update(to_update, update_columns)
+    if result.errors:
+        return result
+
+    Karyawan.objects.bulk_update(to_update, update_columns)
     result.updated = len(to_update)
     return result

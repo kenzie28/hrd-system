@@ -143,6 +143,7 @@ const EXAMPLE_HEADERS = [
   'bca_transfer',
   'absensi_dihitung',
   'lembur_dibayar',
+  'rate_lembur',
 ] as const
 
 const EXAMPLE_ROWS = [
@@ -153,17 +154,17 @@ const EXAMPLE_ROWS = [
   },
   {
     row: 2,
-    values: ['1000001', '7000000', '500000', 'ya', 'tidak'],
+    values: ['1000001', '7000000', '500000', 'ya', 'tidak', '0'],
     isHeader: false,
   },
   {
     row: 3,
-    values: ['1000002', '', '', 'tidak', 'ya'],
+    values: ['1000002', '', '', 'tidak', 'ya', '20000'],
     isHeader: false,
   },
 ] as const
 
-const COL_LETTERS = ['A', 'B', 'C', 'D', 'E']
+const COL_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F']
 
 const sheetCell: CSSProperties = {
   border: '1px solid #d0d7de',
@@ -293,14 +294,18 @@ export function UpdateGajiKaryawanTab() {
         <Typography.Text code>target_gaji</Typography.Text>,{' '}
         <Typography.Text code>bca_transfer</Typography.Text>,{' '}
         <Typography.Text code>absensi_dihitung</Typography.Text>,{' '}
-        <Typography.Text code>lembur_dibayar</Typography.Text>. Nilai ya/tidak untuk kolom
+        <Typography.Text code>lembur_dibayar</Typography.Text>,{' '}
+        <Typography.Text code>rate_lembur</Typography.Text> (upah lembur per jam). Nilai ya/tidak untuk kolom
         boolean juga menerima true/false, yes/no, dan 1/0. Sel kosong mengosongkan{' '}
         <Typography.Text code>target_gaji</Typography.Text> dan{' '}
         <Typography.Text code>bca_transfer</Typography.Text>. Sel kosong ditolak untuk{' '}
         <Typography.Text code>base_gaji</Typography.Text>,{' '}
         <Typography.Text code>gaji_bulanan</Typography.Text>,{' '}
-        <Typography.Text code>absensi_dihitung</Typography.Text>, dan{' '}
-        <Typography.Text code>lembur_dibayar</Typography.Text>.
+        <Typography.Text code>absensi_dihitung</Typography.Text>,{' '}
+        <Typography.Text code>lembur_dibayar</Typography.Text>, dan{' '}
+        <Typography.Text code>rate_lembur</Typography.Text>. Jika lembur tidak dibayar,{' '}
+        <Typography.Text code>rate_lembur</Typography.Text> harus 0. Jika lembur dibayar,
+        akumulasi lembur karyawan harus 0.
       </Typography.Paragraph>
 
       <ContohSheet />

@@ -173,6 +173,7 @@ def build_gaji(karyawan: Karyawan, periode: date) -> Gaji:
     gaji.level = karyawan.level
     gaji.jabatan = karyawan.jabatan
     gaji.lembur_dibayar = karyawan.lembur_dibayar
+    gaji.rate_lembur = karyawan.rate_lembur
     gaji.status_k_tk = karyawan.status_k_tk
     gaji.base_gaji_bpjs = int(karyawan.base_gaji)
     gaji.gaji_bulanan = int(karyawan.gaji_bulanan)

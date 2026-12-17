@@ -44,7 +44,12 @@ export function AbsensiDihitungTab() {
   const onToggle = async (karyawan_id: string, field: FlagField, value: boolean) => {
     setPending({ id: karyawan_id, field, value })
     try {
-      await update.mutateAsync({ karyawan_id, [field]: value })
+      const row = await update.mutateAsync({ karyawan_id, [field]: value })
+      if (field === 'lembur_dibayar' && row.lembur_dibayar && row.rate_lembur === 0) {
+        message.warning(
+          `Lembur ${row.nama} dibayar, tetapi rate lembur masih 0. Isi rate lembur di tab Daftar Karyawan.`,
+        )
+      }
     } catch (err) {
       message.error(errorMessage(err, field))
     } finally {
@@ -76,7 +81,9 @@ export function AbsensiDihitungTab() {
       <Typography.Paragraph type="secondary">
         Matikan Absensi dihitung untuk karyawan yang tidak dipotong alpa, berapa pun
         hari alpa mereka. Kehadiran tetap dicatat. Nyalakan Lembur dibayar untuk
-        karyawan yang lemburnya dibayar.
+        karyawan yang lemburnya dibayar, lalu isi rate lembur mereka di tab Daftar
+        Karyawan. Lembur dibayar hanya bisa dinyalakan jika akumulasi lembur 0, dan
+        hanya bisa dimatikan jika rate lembur 0.
       </Typography.Paragraph>
       <Input.Search
         allowClear

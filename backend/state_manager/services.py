@@ -221,6 +221,7 @@ def export_state_csv() -> str:
                 _cell(obj.akumulasi_lembur),
                 _cell(obj.absensi_dihitung),
                 _cell(obj.lembur_dibayar),
+                _cell(obj.rate_lembur),
             ]
         )
     _write_table(writer, TABLE_KARYAWAN, TABLE_COLUMNS[TABLE_KARYAWAN], karyawan_rows)
@@ -767,6 +768,12 @@ def _normalize_and_validate(tables: dict[str, list[dict]]) -> tuple[dict, list[S
             'lembur_dibayar',
             errors,
         )
+        rate_lembur = _parse_int(
+            _opt(row, 'rate_lembur') or '0', line, 'rate_lembur', errors
+        )
+        if rate_lembur is not None and rate_lembur < 0:
+            errors.append(StateError(line, 'rate_lembur harus non-negatif.'))
+            rate_lembur = None
         lokasi_kerja_id = _opt(row, 'lokasi_kerja_id') or None
         user_id = _parse_opt_int(_opt(row, 'user_id'), line, 'user_id', errors)
         if None in (
@@ -781,8 +788,18 @@ def _normalize_and_validate(tables: dict[str, list[dict]]) -> tuple[dict, list[S
             akumulasi_lembur,
             absensi_dihitung,
             lembur_dibayar,
+            rate_lembur,
         ):
             continue
+        if not lembur_dibayar and rate_lembur:
+            errors.append(
+                StateError(line, 'rate_lembur harus 0 jika lembur_dibayar false.')
+            )
+            continue
+        if lembur_dibayar:
+            # Snapshots from before rate_lembur may bank hours for a paid
+            # employee. Migration karyawan 0015 dropped those hours too.
+            akumulasi_lembur = 0
         if kid in karyawan_ids:
             errors.append(StateError(line, f'karyawan_id duplikat: {kid}.'))
             continue
@@ -819,6 +836,7 @@ def _normalize_and_validate(tables: dict[str, list[dict]]) -> tuple[dict, list[S
                 'akumulasi_lembur': akumulasi_lembur,
                 'absensi_dihitung': absensi_dihitung,
                 'lembur_dibayar': lembur_dibayar,
+                'rate_lembur': rate_lembur,
                 '_line': line,
             }
         )
@@ -1635,6 +1653,7 @@ def _insert_state(typed: dict[str, list[dict]]) -> None:
             akumulasi_lembur=row['akumulasi_lembur'],
             absensi_dihitung=row['absensi_dihitung'],
             lembur_dibayar=row['lembur_dibayar'],
+            rate_lembur=row['rate_lembur'],
         )
 
     for row in typed[TABLE_LANGGANAN]:

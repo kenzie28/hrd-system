@@ -1,6 +1,28 @@
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
+
+
+def lembur_conflict(lembur_dibayar, rate_lembur, akumulasi_lembur):
+    """Why these three lembur values cannot be saved together, or None.
+
+    Paid lembur is paid at ``rate_lembur`` per hour and banks nothing, so
+    ``akumulasi_lembur`` must be 0. Unpaid lembur banks hours and is never
+    paid, so ``rate_lembur`` must be 0. The ``karyawan_lembur_rate_or_akumulasi``
+    constraint enforces the same rule in the database.
+    """
+    if lembur_dibayar and akumulasi_lembur:
+        return (
+            f'Akumulasi lembur masih {akumulasi_lembur} jam. Lembur dibayar hanya '
+            'bisa aktif jika akumulasi lembur 0.'
+        )
+    if not lembur_dibayar and rate_lembur:
+        return (
+            'Rate lembur harus 0 jika lembur tidak dibayar. Ubah rate lembur '
+            'ke 0 dulu.'
+        )
+    return None
 
 
 class JenisKelamin(models.TextChoices):
@@ -65,6 +87,10 @@ class Karyawan(models.Model):
         max_length=3, choices=StatusKTk.choices, blank=True, default=''
     )
     lembur_dibayar = models.BooleanField(default=False)
+    rate_lembur = models.PositiveBigIntegerField(
+        default=0,
+        help_text='Upah lembur per jam. Harus 0 jika lembur tidak dibayar.',
+    )
     akumulasi_lembur = models.PositiveIntegerField(default=0)
     npwp = models.CharField(max_length=20, blank=True, default='')
     no_bpjs = models.CharField(max_length=16, blank=True, default='')
@@ -74,9 +100,28 @@ class Karyawan(models.Model):
 
     class Meta:
         verbose_name_plural = 'Karyawan'
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(lembur_dibayar=True, akumulasi_lembur=0)
+                    | models.Q(lembur_dibayar=False, rate_lembur=0)
+                ),
+                name='karyawan_lembur_rate_or_akumulasi',
+            ),
+        ]
 
     def __str__(self):
         return self.nama
+
+    def clean(self):
+        # Django admin hides lembur_dibayar and rate_lembur, which skips the
+        # constraint check there. This turns that case into a form error.
+        super().clean()
+        error = lembur_conflict(
+            self.lembur_dibayar, self.rate_lembur, self.akumulasi_lembur
+        )
+        if error:
+            raise ValidationError(error)
 
     @property
     def active(self):

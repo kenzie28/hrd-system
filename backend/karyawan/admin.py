@@ -25,6 +25,7 @@ class KaryawanAdmin(admin.ModelAdmin):
         'bca_transfer',
         'absensi_dihitung',
         'lembur_dibayar',
+        'rate_lembur',
     )
     list_editable = ['cuti_tahunan']
     list_filter = ['level', 'lokasi_kerja', 'wilayah']

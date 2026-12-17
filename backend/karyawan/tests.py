@@ -3,7 +3,9 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
@@ -340,6 +342,90 @@ class GajiKaryawanUpdateCsvTests(TestCase):
         self.staff.refresh_from_db()
         self.assertTrue(self.staff.absensi_dihitung)
 
+    def test_rate_lembur_is_set_with_lembur_dibayar(self):
+        result = self._upload(
+            'karyawan_id,lembur_dibayar,rate_lembur\n'
+            '1000001,ya,20000\n'
+            '1000002,tidak,0\n'
+        )
+        self.assertTrue(result.ok, result.errors)
+        self.assertIn('rate_lembur', result.optional_columns)
+        self.staff.refresh_from_db()
+        self.other.refresh_from_db()
+        self.assertTrue(self.staff.lembur_dibayar)
+        self.assertEqual(self.staff.rate_lembur, 20_000)
+        self.assertFalse(self.other.lembur_dibayar)
+        self.assertEqual(self.other.rate_lembur, 0)
+
+        empty = self._upload('karyawan_id,rate_lembur\n1000001,\n')
+        self.assertFalse(empty.ok)
+        self.assertIn('wajib', empty.errors[0].message)
+
+    def test_lembur_rule_is_checked_against_saved_values(self):
+        self.staff.akumulasi_lembur = 5
+        self.staff.save(update_fields=['akumulasi_lembur'])
+
+        result = self._upload(
+            'karyawan_id,lembur_dibayar\n'
+            '1000002,tidak\n'
+            '1000001,ya\n'
+        )
+        self.assertFalse(result.ok)
+        self.assertEqual(len(result.errors), 1)
+        self.assertEqual(result.errors[0].row, 3)
+        self.assertIn('Akumulasi lembur masih 5 jam', result.errors[0].message)
+
+        unpaid_rate = self._upload('karyawan_id,rate_lembur\n1000001,20000\n')
+        self.assertFalse(unpaid_rate.ok)
+        self.assertIn('Rate lembur harus 0', unpaid_rate.errors[0].message)
+
+        self.other.rate_lembur = 15_000
+        self.other.save(update_fields=['rate_lembur'])
+        still_rated = self._upload('karyawan_id,lembur_dibayar\n1000002,tidak\n')
+        self.assertFalse(still_rated.ok)
+        self.assertIn('Rate lembur harus 0', still_rated.errors[0].message)
+
+        self.staff.refresh_from_db()
+        self.other.refresh_from_db()
+        self.assertFalse(self.staff.lembur_dibayar)
+        self.assertEqual(self.staff.rate_lembur, 0)
+        self.assertTrue(self.other.lembur_dibayar)
+        self.assertEqual(self.other.rate_lembur, 15_000)
+
+
+class KaryawanLemburRuleTests(TestCase):
+    def test_database_rejects_paid_with_banked_hours_or_unpaid_with_rate(self):
+        karyawan = Karyawan.objects.create(karyawan_id='1000001', nama='Budi', level=1)
+        bad_rows = (
+            {'lembur_dibayar': True, 'akumulasi_lembur': 1},
+            {'lembur_dibayar': False, 'rate_lembur': 1},
+        )
+        for values in bad_rows:
+            with self.subTest(values=values), self.assertRaises(IntegrityError):
+                with transaction.atomic():
+                    Karyawan.objects.filter(pk=karyawan.pk).update(**values)
+
+        Karyawan.objects.filter(pk=karyawan.pk).update(
+            lembur_dibayar=True, rate_lembur=20_000
+        )
+        Karyawan.objects.filter(pk=karyawan.pk).update(
+            lembur_dibayar=False, rate_lembur=0, akumulasi_lembur=7
+        )
+
+    def test_clean_reports_the_conflict(self):
+        karyawan = Karyawan(
+            karyawan_id='1000001',
+            nama='Budi',
+            level=1,
+            lembur_dibayar=True,
+            akumulasi_lembur=3,
+        )
+        with self.assertRaisesMessage(ValidationError, 'Akumulasi lembur masih 3 jam'):
+            karyawan.full_clean()
+        karyawan.akumulasi_lembur = 0
+        karyawan.rate_lembur = 20_000
+        karyawan.full_clean()
+
 
 class KaryawanUpdateStatusCsvTests(TestCase):
     def setUp(self):
@@ -495,10 +581,12 @@ class KaryawanUpdateStatusCsvTests(TestCase):
         self.assertNotIn('bca_transfer', row)
         self.assertNotIn('absensi_dihitung', row)
         self.assertNotIn('lembur_dibayar', row)
+        self.assertNotIn('rate_lembur', row)
         self.assertNotIn('jumlah_anak', row)
         self.assertNotIn('nikah', row)
         self.assertIn('target_gaji', KaryawanAdmin.exclude)
         self.assertIn('bca_transfer', KaryawanAdmin.exclude)
+        self.assertIn('rate_lembur', KaryawanAdmin.exclude)
         portal = PortalKaryawanSerializer(self.staff).data
         self.assertNotIn('target_gaji', portal)
         self.assertNotIn('bca_transfer', portal)

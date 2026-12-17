@@ -87,6 +87,9 @@ class Gaji(models.Model):
         return self.beban_bpjs_kesehatan + self.beban_bpjs_jkm + self.beban_bjps_jkk
 
     lembur_dibayar = models.BooleanField(default=False)
+    rate_lembur = models.PositiveBigIntegerField(
+        default=0, help_text='Karyawan.rate_lembur when this row was processed.'
+    )
     gaji_lembur = models.IntegerField(default=0)
 
     tunjangan_obat = models.PositiveIntegerField(default=0)

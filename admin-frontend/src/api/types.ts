@@ -351,6 +351,8 @@ export interface GajiKaryawan {
   bca_transfer: number | null
   absensi_dihitung: boolean
   lembur_dibayar: boolean
+  /** Upah lembur per jam. Always 0 when lembur_dibayar is false. */
+  rate_lembur: number
 }
 
 export type ProsesGajiStatus = 'pending' | 'running' | 'succeeded' | 'failed'

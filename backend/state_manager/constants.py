@@ -49,6 +49,7 @@ TABLE_COLUMNS = {
         'akumulasi_lembur',
         'absensi_dihitung',
         'lembur_dibayar',
+        'rate_lembur',
     ),
     TABLE_LANGGANAN: (
         'id',
@@ -127,6 +128,7 @@ OPTIONAL_TABLE_COLUMNS = {
         'akumulasi_lembur',
         'absensi_dihitung',
         'lembur_dibayar',
+        'rate_lembur',
     }),
     TABLE_KOREKSI: frozenset({'memo'}),
 }

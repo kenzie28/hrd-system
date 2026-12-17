@@ -1,5 +1,7 @@
 """Overtime hours, off-day days, and banked hours for one payroll month.
 
+Paid lembur is ``jam_lembur`` times the employee's ``rate_lembur``. Off-day
+days are counted in ``hari_lembur`` but add nothing beyond their hours.
 Pay is applied in ``build_gaji`` only through the existing ``gaji_lembur``
 amount. Unpaid hours are added to ``Karyawan.akumulasi_lembur`` by
 ``write_gaji``, which records the hours on ``Gaji.jam_diakumulasi`` so a
@@ -22,10 +24,6 @@ from absensi.models import Absensi, Kehadiran
 from lembur.models import PermohonanLembur, StatusPermohonanLembur
 from liburan.models import Liburan
 from shift.models import HariKerja, Shift
-
-UPAH_JAM_LEMBUR_NUMERATOR = 110_000
-UPAH_JAM_LEMBUR_DENOMINATOR = 6
-UPAH_HARI_LEMBUR = 133_000
 
 _WEEKDAY_TO_HARI = {
     0: HariKerja.SENIN,
@@ -107,20 +105,16 @@ def _menit(karyawan, start: date, end: date, hari_dates: set[date]) -> int:
 
 
 def hitung_lembur(karyawan, start: date, end: date) -> LemburHitung:
-    """Hours, off-day count, and the exact ``gaji_lembur`` for this month.
+    """Hours, off-day count, and ``gaji_lembur`` for this month.
 
-    ``gaji`` is zero when lembur is not paid. The exact amount is what the tax
-    base uses; the caller rounds it when storing the component.
+    ``gaji`` is ``jam`` times ``rate_lembur``, and zero when lembur is not
+    paid.
     """
     hari_dates = _hari_dates(karyawan, start, end)
     jam = _round_half_up(Decimal(_menit(karyawan, start, end, hari_dates)) / Decimal(60))
     hari = len(hari_dates)
     if karyawan.lembur_dibayar:
-        gaji = (
-            Decimal(jam) * Decimal(UPAH_JAM_LEMBUR_NUMERATOR)
-            / Decimal(UPAH_JAM_LEMBUR_DENOMINATOR)
-            + Decimal(hari) * Decimal(UPAH_HARI_LEMBUR)
-        )
+        gaji = Decimal(jam) * Decimal(karyawan.rate_lembur)
     else:
         gaji = Decimal(0)
     return LemburHitung(jam=jam, hari=hari, gaji=gaji)

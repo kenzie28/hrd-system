@@ -15,7 +15,6 @@ from dinas.models import Dinas
 from gaji.access import GAJI_PASSWORD
 from gaji.jobs import run_proses_gaji
 from gaji.models import Gaji, ProsesGajiJob, StatusProsesGaji
-from gaji.lembur_bayar import UPAH_HARI_LEMBUR, UPAH_JAM_LEMBUR_NUMERATOR
 from gaji.services import write_gaji
 from gaji.ter import ter_fraction
 from karyawan.models import Karyawan, StatusKTk
@@ -80,6 +79,7 @@ class ProsesGajiCalculationTests(TestCase):
             base_gaji=4_500_000,
             gaji_bulanan=6_000_000,
             lembur_dibayar=True,
+            rate_lembur=20_000,
             status_k_tk=StatusKTk.TK,
             no_bpjs='1234567890123456',
         )
@@ -175,6 +175,7 @@ class ProsesGajiCalculationTests(TestCase):
         self.assertEqual(gaji.level, 3)
         self.assertEqual(gaji.jabatan, 'Staff')
         self.assertTrue(gaji.lembur_dibayar)
+        self.assertEqual(gaji.rate_lembur, 20_000)
         self.assertEqual(gaji.status_k_tk, StatusKTk.TK)
         self.assertEqual(gaji.ter_status, 'A')
         self.assertEqual(gaji.base_gaji_bpjs, 4_500_000)
@@ -185,6 +186,7 @@ class ProsesGajiCalculationTests(TestCase):
         self.assertEqual(gaji.hari_alpa, 2)
         # 90 minutes on a recorded day round to 2 hours. 21 November is an
         # approved request with no lokasi and no punch: one hari, zero hours.
+        # Only hours are paid: 2 x 20,000.
         self.assertEqual(gaji.hari_lembur, 1)
         self.assertEqual(gaji.jam_lembur, 2)
         self.assertEqual(gaji.jam_diakumulasi, 0)
@@ -206,13 +208,13 @@ class ProsesGajiCalculationTests(TestCase):
         self.assertEqual(gaji.beban_bjps_jkk, 10_800)
         self.assertEqual(gaji.total_bpjs_benefit, 204_300)
         self.assertEqual(gaji.pot_alpa, 600_000)
-        self.assertEqual(gaji.gaji_lembur, 169_667)
+        self.assertEqual(gaji.gaji_lembur, 40_000)
         self.assertEqual(gaji.tunjangan_dinas, 220_000)
         self.assertEqual(gaji.uang_terima_kasih, 0)
-        self.assertEqual(gaji.net_penghasilan, 6_145_967)
+        self.assertEqual(gaji.net_penghasilan, 6_016_300)
         self.assertEqual(gaji.persentase_pph21, Decimal('0.75'))
-        self.assertEqual(gaji.pot_pph21, 46_095)
-        self.assertEqual(gaji.total_gaji, 5_715_572)
+        self.assertEqual(gaji.pot_pph21, 45_122)
+        self.assertEqual(gaji.total_gaji, 5_586_878)
         self.assertEqual(gaji.gaji_tambahan, 0)
         self.assertIsNone(gaji.bca_transfer)
         self.assertEqual(
@@ -265,6 +267,7 @@ class ProsesGajiCalculationTests(TestCase):
         self.employee.base_gaji = 8_000_000
         self.employee.gaji_bulanan = 7_000_000
         self.employee.lembur_dibayar = False
+        self.employee.rate_lembur = 0
         self.employee.jabatan = 'Senior'
         self.employee.status_k_tk = StatusKTk.K3
         self.employee.save()
@@ -447,12 +450,12 @@ class ProsesGajiCalculationTests(TestCase):
 
         self.assertEqual(gaji.hari_lembur, 0)
         self.assertEqual(gaji.jam_lembur, 1)
-        self.assertEqual(gaji.gaji_lembur, 18_333)
+        self.assertEqual(gaji.gaji_lembur, 20_000)
         self.assertEqual(gaji.jam_diakumulasi, 0)
         self.employee.refresh_from_db()
         self.assertEqual(self.employee.akumulasi_lembur, 0)
 
-    def test_off_day_and_liburan_pay_hours_and_a_flat_day(self):
+    def test_off_day_and_liburan_are_counted_and_only_their_hours_paid(self):
         lokasi = Lokasi.objects.create(id='80', nama='Toko')
         self.employee.lokasi_kerja = lokasi
         self.employee.save(update_fields=['lokasi_kerja'])
@@ -504,15 +507,35 @@ class ProsesGajiCalculationTests(TestCase):
 
         self.assertEqual(gaji.hari_lembur, 2)
         self.assertEqual(gaji.jam_lembur, 6)
-        self.assertEqual(
-            gaji.gaji_lembur,
-            UPAH_JAM_LEMBUR_NUMERATOR + 2 * UPAH_HARI_LEMBUR,
+        self.assertEqual(gaji.gaji_lembur, 6 * 20_000)
+
+    def test_paid_lembur_with_rate_zero_pays_nothing(self):
+        self.employee.rate_lembur = 0
+        self.employee.save(update_fields=['rate_lembur'])
+        Kehadiran.objects.create(
+            karyawan=self.employee,
+            tanggal=date(2026, 11, 2),
+            status=StatusKehadiran.HADIR,
+            lembur=120,
         )
+
+        gaji = write_gaji(self.employee, self.periode)
+
+        self.assertTrue(gaji.lembur_dibayar)
+        self.assertEqual(gaji.rate_lembur, 0)
+        self.assertEqual(gaji.jam_lembur, 2)
+        self.assertEqual(gaji.gaji_lembur, 0)
+        self.assertEqual(gaji.jam_diakumulasi, 0)
+        self.employee.refresh_from_db()
+        self.assertEqual(self.employee.akumulasi_lembur, 0)
 
     def test_unpaid_hours_bank_once_and_a_reprocess_replaces_them(self):
         self.employee.lembur_dibayar = False
+        self.employee.rate_lembur = 0
         self.employee.akumulasi_lembur = 10
-        self.employee.save(update_fields=['lembur_dibayar', 'akumulasi_lembur'])
+        self.employee.save(
+            update_fields=['lembur_dibayar', 'rate_lembur', 'akumulasi_lembur']
+        )
         row = Kehadiran.objects.create(
             karyawan=self.employee,
             tanggal=date(2026, 11, 3),
@@ -547,13 +570,18 @@ class ProsesGajiCalculationTests(TestCase):
         self.assertEqual(changed.jam_diakumulasi, 3)
         self.assertEqual(self.employee.akumulasi_lembur, 14)
 
+        # Paid lembur banks nothing, so banked hours are cleared to switch it on.
         self.employee.lembur_dibayar = True
-        self.employee.save(update_fields=['lembur_dibayar'])
+        self.employee.rate_lembur = 20_000
+        self.employee.akumulasi_lembur = 0
+        self.employee.save(
+            update_fields=['lembur_dibayar', 'rate_lembur', 'akumulasi_lembur']
+        )
         paid = write_gaji(self.employee, self.periode)
         self.employee.refresh_from_db()
-        self.assertEqual(paid.gaji_lembur, 55_000)
+        self.assertEqual(paid.gaji_lembur, 60_000)
         self.assertEqual(paid.jam_diakumulasi, 0)
-        self.assertEqual(self.employee.akumulasi_lembur, 11)
+        self.assertEqual(self.employee.akumulasi_lembur, 0)
         october_gaji = Gaji.objects.get(
             karyawan=self.employee, periode=date(2026, 10, 1)
         )
@@ -1112,6 +1140,7 @@ class ProsesGajiApiTests(TestCase):
                     'bca_transfer': None,
                     'absensi_dihitung': True,
                     'lembur_dibayar': False,
+                    'rate_lembur': 0,
                 },
                 {
                     'karyawan_id': '1000001',
@@ -1125,6 +1154,7 @@ class ProsesGajiApiTests(TestCase):
                     'bca_transfer': 100_000,
                     'absensi_dihitung': True,
                     'lembur_dibayar': True,
+                    'rate_lembur': 0,
                 },
             ],
         )
@@ -1186,11 +1216,13 @@ class ProsesGajiApiTests(TestCase):
                 'gaji_bulanan': 8_000_000,
                 'absensi_dihitung': False,
                 'lembur_dibayar': True,
+                'rate_lembur': 25_000,
                 'password': GAJI_PASSWORD,
             },
             format='json',
         )
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['rate_lembur'], 25_000)
         self.assertEqual(response.data['nama'], 'Budi Santoso')
         self.assertEqual(response.data['level'], 9)
         self.assertEqual(response.data['jabatan'], 'J' * 128)
@@ -1283,6 +1315,10 @@ class ProsesGajiApiTests(TestCase):
             {'base_gaji': 1.5},
             {'base_gaji': 1 << 63},
             {'gaji_bulanan': -5},
+            {'rate_lembur': -1},
+            {'rate_lembur': None},
+            {'rate_lembur': '20000'},
+            {'rate_lembur': 1.5},
             {'target_gaji': -1},
             {'target_gaji': True},
             {'target_gaji': 1.5},
@@ -1311,6 +1347,47 @@ class ProsesGajiApiTests(TestCase):
         self.assertEqual(self.employee.base_gaji, 4_500_000)
         self.assertTrue(self.employee.absensi_dihitung)
         self.assertTrue(self.employee.lembur_dibayar)
+
+    def test_patch_enforces_the_lembur_rate_and_akumulasi_rule(self):
+        url = '/api/admin/gaji/karyawan/1000001/'
+        self.employee.akumulasi_lembur = 4
+        self.employee.save(update_fields=['akumulasi_lembur'])
+
+        banked = self.client.patch(url, {'lembur_dibayar': True}, format='json')
+        self.assertEqual(banked.status_code, 400)
+        self.assertIn('Akumulasi lembur masih 4 jam', banked.data['detail'])
+        unpaid_rate = self.client.patch(url, {'rate_lembur': 20_000}, format='json')
+        self.assertEqual(unpaid_rate.status_code, 400)
+        self.assertIn('Rate lembur harus 0', unpaid_rate.data['detail'])
+        unpaid_zero = self.client.patch(url, {'rate_lembur': 0}, format='json')
+        self.assertEqual(unpaid_zero.status_code, 200)
+        self.employee.refresh_from_db()
+        self.assertFalse(self.employee.lembur_dibayar)
+        self.assertEqual(self.employee.rate_lembur, 0)
+        self.assertEqual(self.employee.akumulasi_lembur, 4)
+
+        self.employee.akumulasi_lembur = 0
+        self.employee.save(update_fields=['akumulasi_lembur'])
+        paid = self.client.patch(
+            url, {'lembur_dibayar': True, 'rate_lembur': 20_000}, format='json'
+        )
+        self.assertEqual(paid.status_code, 200)
+        self.assertTrue(paid.data['lembur_dibayar'])
+        self.assertEqual(paid.data['rate_lembur'], 20_000)
+
+        still_rated = self.client.patch(url, {'lembur_dibayar': False}, format='json')
+        self.assertEqual(still_rated.status_code, 400)
+        self.assertIn('Rate lembur harus 0', still_rated.data['detail'])
+        self.employee.refresh_from_db()
+        self.assertTrue(self.employee.lembur_dibayar)
+
+        unpaid = self.client.patch(
+            url, {'lembur_dibayar': False, 'rate_lembur': 0}, format='json'
+        )
+        self.assertEqual(unpaid.status_code, 200)
+        self.employee.refresh_from_db()
+        self.assertFalse(self.employee.lembur_dibayar)
+        self.assertEqual(self.employee.rate_lembur, 0)
 
     def test_module_password_required_for_any_admin(self):
         client = APIClient()

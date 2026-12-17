@@ -1,4 +1,4 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from 'react'
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { EditOutlined, ExclamationCircleFilled, FilterOutlined } from '@ant-design/icons'
 import {
   App,
@@ -6,11 +6,14 @@ import {
   Badge,
   Button,
   Checkbox,
+  Col,
+  Divider,
   Form,
   Input,
   InputNumber,
   Modal,
   Popover,
+  Row,
   Select,
   Space,
   Switch,
@@ -19,6 +22,7 @@ import {
   Tooltip,
   Typography,
 } from 'antd'
+import type { GetRef } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import axios from 'axios'
 import { useGajiKaryawan, useUpdateGajiKaryawan } from '../api/hooks'
@@ -399,6 +403,8 @@ export function GajiKaryawanTab() {
   const [editing, setEditing] = useState<GajiKaryawan | null>(null)
   const [form] = Form.useForm<GajiKaryawanFormValues>()
   const lemburDibayar = Form.useWatch('lembur_dibayar', form)
+  const rateInputRef = useRef<GetRef<typeof InputNumber>>(null)
+  const [focusRate, setFocusRate] = useState(false)
 
   const setFiltersAndResetPage: Dispatch<SetStateAction<GajiKaryawanFilters>> = (action) => {
     setFilters(action)
@@ -412,7 +418,9 @@ export function GajiKaryawanTab() {
   const activeFilters = countActiveFilters(filters)
   const rateKosongCount = useMemo(() => (data ?? []).filter(needsRateLembur).length, [data])
 
-  const openEdit = (record: GajiKaryawan) => {
+  /** `focusRateLembur` puts the cursor in Rate Lembur, for the red icon. */
+  const openEdit = (record: GajiKaryawan, focusRateLembur = false) => {
+    setFocusRate(focusRateLembur)
     setEditing(record)
     form.setFieldsValue({
       nama: record.nama,
@@ -475,7 +483,7 @@ export function GajiKaryawanTab() {
                 danger
                 icon={<ExclamationCircleFilled />}
                 aria-label={`Isi rate lembur untuk ${value}`}
-                onClick={() => openEdit(record)}
+                onClick={() => openEdit(record, true)}
               />
             </Tooltip>
             <span>{value}</span>
@@ -744,7 +752,10 @@ export function GajiKaryawanTab() {
         open={editing != null}
         onCancel={() => setEditing(null)}
         destroyOnHidden
-        width={520}
+        width={760}
+        afterOpenChange={(open) => {
+          if (open && focusRate) rateInputRef.current?.focus()
+        }}
         footer={
           <Space>
             <Button onClick={() => setEditing(null)}>Batal</Button>
@@ -755,107 +766,140 @@ export function GajiKaryawanTab() {
         }
       >
         <Form form={form} layout="vertical" requiredMark="optional" onFinish={handleSubmit}>
-          <Form.Item label={FIELD_LABELS.karyawan_id}>
-            <Input value={editing?.karyawan_id} disabled />
-          </Form.Item>
-          <Form.Item
-            name="nama"
-            label={FIELD_LABELS.nama}
-            rules={[
-              { required: true, whitespace: true, message: 'Nama wajib diisi' },
-              { max: 128, message: 'Maksimal 128 karakter' },
-            ]}
-          >
-            <Input maxLength={128} />
-          </Form.Item>
-          <Form.Item
-            name="level"
-            label={FIELD_LABELS.level}
-            rules={[{ required: true, message: 'Level wajib dipilih' }]}
-          >
-            <Select options={LEVEL_OPTIONS} />
-          </Form.Item>
-          <Form.Item
-            name="jabatan"
-            label={FIELD_LABELS.jabatan}
-            rules={[{ max: 128, message: 'Maksimal 128 karakter' }]}
-          >
-            <Input maxLength={128} />
-          </Form.Item>
-          <Form.Item
-            name="no_bpjs"
-            label={FIELD_LABELS.no_bpjs}
-            rules={[{ max: 16, message: 'Maksimal 16 karakter' }]}
-          >
-            <Input maxLength={16} />
-          </Form.Item>
-          <Form.Item
-            name="base_gaji"
-            label={FIELD_LABELS.base_gaji}
-            rules={[integerRule('Base gaji')]}
-          >
-            <InputNumber min={0} precision={0} controls={false} style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item
-            name="gaji_bulanan"
-            label={FIELD_LABELS.gaji_bulanan}
-            rules={[integerRule('Gaji bulanan')]}
-          >
-            <InputNumber min={0} precision={0} controls={false} style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item
-            name="target_gaji"
-            label={FIELD_LABELS.target_gaji}
-            rules={[optionalIntegerRule('Target gaji')]}
-          >
-            <InputNumber min={0} precision={0} controls={false} style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item
-            name="bca_transfer"
-            label={FIELD_LABELS.bca_transfer}
-            rules={[optionalIntegerRule('BCA transfer')]}
-          >
-            <InputNumber min={0} precision={0} controls={false} style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item
-            name="absensi_dihitung"
-            label={FIELD_LABELS.absensi_dihitung}
-            valuePropName="checked"
-          >
-            <Switch checkedChildren="Ya" unCheckedChildren="Tidak" />
-          </Form.Item>
-          <Form.Item
-            name="lembur_dibayar"
-            label={FIELD_LABELS.lembur_dibayar}
-            valuePropName="checked"
-            extra="Lembur dibayar hanya bisa dinyalakan jika akumulasi lembur 0."
-          >
-            <Switch
-              checkedChildren="Ya"
-              unCheckedChildren="Tidak"
-              onChange={(checked) => {
-                if (!checked) form.setFieldValue('rate_lembur', 0)
-              }}
-            />
-          </Form.Item>
-          <Form.Item
-            name="rate_lembur"
-            label={FIELD_LABELS.rate_lembur}
-            rules={[integerRule('Rate lembur')]}
-            extra={
-              lemburDibayar
-                ? 'Gaji lembur = jam lembur × rate lembur. Rate 0 berarti lembur tidak dibayar.'
-                : 'Harus 0 karena lembur tidak dibayar.'
-            }
-          >
-            <InputNumber
-              min={0}
-              precision={0}
-              controls={false}
-              disabled={!lemburDibayar}
-              style={{ width: '100%' }}
-            />
-          </Form.Item>
+          <Row gutter={16}>
+            <Col xs={24} sm={12}>
+              <Form.Item label={FIELD_LABELS.karyawan_id}>
+                <Input value={editing?.karyawan_id} disabled />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="nama"
+                label={FIELD_LABELS.nama}
+                rules={[
+                  { required: true, whitespace: true, message: 'Nama wajib diisi' },
+                  { max: 128, message: 'Maksimal 128 karakter' },
+                ]}
+              >
+                <Input maxLength={128} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="level"
+                label={FIELD_LABELS.level}
+                rules={[{ required: true, message: 'Level wajib dipilih' }]}
+              >
+                <Select options={LEVEL_OPTIONS} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="jabatan"
+                label={FIELD_LABELS.jabatan}
+                rules={[{ max: 128, message: 'Maksimal 128 karakter' }]}
+              >
+                <Input maxLength={128} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="no_bpjs"
+                label={FIELD_LABELS.no_bpjs}
+                rules={[{ max: 16, message: 'Maksimal 16 karakter' }]}
+              >
+                <Input maxLength={16} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="absensi_dihitung"
+                label={FIELD_LABELS.absensi_dihitung}
+                valuePropName="checked"
+              >
+                <Switch checkedChildren="Ya" unCheckedChildren="Tidak" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="base_gaji"
+                label={FIELD_LABELS.base_gaji}
+                rules={[integerRule('Base gaji')]}
+              >
+                <InputNumber min={0} precision={0} controls={false} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="gaji_bulanan"
+                label={FIELD_LABELS.gaji_bulanan}
+                rules={[integerRule('Gaji bulanan')]}
+              >
+                <InputNumber min={0} precision={0} controls={false} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="target_gaji"
+                label={FIELD_LABELS.target_gaji}
+                rules={[optionalIntegerRule('Target gaji')]}
+              >
+                <InputNumber min={0} precision={0} controls={false} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="bca_transfer"
+                label={FIELD_LABELS.bca_transfer}
+                rules={[optionalIntegerRule('BCA transfer')]}
+              >
+                <InputNumber min={0} precision={0} controls={false} style={{ width: '100%' }} />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Divider titlePlacement="start" style={{ marginTop: 0 }}>
+            Lembur
+          </Divider>
+          <Row gutter={16}>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="lembur_dibayar"
+                label={FIELD_LABELS.lembur_dibayar}
+                valuePropName="checked"
+                extra="Hanya bisa dinyalakan jika akumulasi lembur 0."
+              >
+                <Switch
+                  checkedChildren="Ya"
+                  unCheckedChildren="Tidak"
+                  onChange={(checked) => {
+                    if (!checked) form.setFieldValue('rate_lembur', 0)
+                  }}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item
+                name="rate_lembur"
+                label={FIELD_LABELS.rate_lembur}
+                rules={[integerRule('Rate lembur')]}
+                extra={
+                  lemburDibayar
+                    ? 'Gaji lembur = jam lembur × rate lembur. Rate 0 berarti lembur tidak dibayar.'
+                    : 'Harus 0 karena lembur tidak dibayar.'
+                }
+              >
+                <InputNumber
+                  ref={rateInputRef}
+                  min={0}
+                  precision={0}
+                  controls={false}
+                  disabled={!lemburDibayar}
+                  style={{ width: '100%' }}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
         </Form>
       </Modal>
     </>
